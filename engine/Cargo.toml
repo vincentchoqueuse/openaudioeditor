@@ -1,0 +1,12 @@
+[package]
+name = "editor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Non-destructive audio editing engine (timeline, undo, peaks, DSP, WAV/Ogg) exported as a raw C ABI"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tfr = { path = "../tfr" }
