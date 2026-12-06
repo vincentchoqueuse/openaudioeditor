@@ -4,11 +4,66 @@
 // encodes Opus with WebCodecs. The analyses (analysis.wasm) run in threads of their own (analysis-worker.js, started
 // by the page at the first view that needs one): this worker plans a job, cuts the samples it needs, and gives it
 // to one of them — a tile's columns shared between them all — so the sound is never kept waiting by a view.
+// The open sounds are kept for the next visit in the browser's storage for this site (store.js): saved a moment
+// after each change, brought back when the page opens.
 import { instantiate, Editor, Analysis, opusPacketSamples, tileHalo, tileParts, joinParts } from './wasm-api.js';
+import { Store } from './store.js';
 
 let ed = null;
 let an = null, anLoading = null;
-const projects = new Map(); // pid → { rate, nch }
+const projects = new Map(); // pid → { rate, nch, key (what it is kept under) }
+
+// ---- kept for the next visit ----
+let store = null; // null: nothing is kept (not asked for, another tab has the storage, or the browser has none)
+let mine = null; // the storage once opened: its lock is held for this worker's life, so it stays while keeping is off
+let restoring = null; // while the kept sounds come back the other requests wait (a sound opened meanwhile would take a kept one's place)
+const touched = new Set();
+let saveTimer = 0, saidFull = false;
+const newKey = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+// a project changed: saved once it has been still for half a second
+function touch(pid) {
+  if (!store || !projects.has(pid)) return;
+  touched.add(pid);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 500);
+}
+function flush() {
+  clearTimeout(saveTimer);
+  for (const pid of touched) {
+    const key = projects.get(pid)?.key;
+    if (key) store?.save(key, pid, () => projects.get(pid)?.key === key).catch(notKept);
+  }
+  touched.clear();
+}
+// a save that failed: said once when the storage is full (the page tells the person), else left for the next
+function notKept(err) {
+  if (err?.name !== 'QuotaExceededError' || saidFull) return;
+  saidFull = true;
+  self.postMessage({ type: 'store', full: true });
+}
+// the storage opened and what it holds brought back: [{ pid, …info, ui }] in the page's order, and the one shown.
+// Asked while sounds are open already (keeping switched on again), it starts empty and takes those.
+function restore() {
+  restoring = (async () => {
+    mine ??= await Store.open(ed);
+    store = mine;
+    saidFull = false;
+    if (!store) return { on: false, kept: [], active: -1 };
+    if (projects.size) {
+      await store.clear();
+      for (const pid of projects.keys()) touch(pid);
+      return { on: true, kept: [], active: -1 };
+    }
+    const { kept, active } = await store.restore();
+    const out = kept.map(({ key, pid, ui }) => {
+      const info = ed.info(pid);
+      projects.set(pid, { rate: info.rate, nch: info.channels, key });
+      return { pid, ...info, ui };
+    });
+    return { on: true, kept: out, active: kept.findIndex((k) => k.key === active) };
+  })();
+  return restoring.finally(() => { restoring = null; });
+}
 
 // this worker's own instance of analysis.wasm: what a job will cost and need (cost, segment, the wavelet's reach,
 // a quick benchmark), and the analyses themselves when there is no analysis worker
@@ -107,7 +162,7 @@ function rewind() {
   fill();
 }
 // an operation that changes the sound of project `pid`: heard at once if it is the one playing
-const changes = (f) => (pid, ...a) => { const r = f(pid, ...a); if (play?.pid === pid) rewind(); return r; };
+const changes = (f) => (pid, ...a) => { const r = f(pid, ...a); if (play?.pid === pid) rewind(); touch(pid); return r; };
 
 function stop() {
   play = null;
@@ -404,7 +459,22 @@ const ops = {
   },
   openPcm: (rate, chans) => newProject(rate, chans.length, ed.sourcePcm(rate, chans)),
   insertPcm: changes((pid, at, rate, chans, kind = 1) => { ed.insert(pid, at, ed.sourcePcm(rate, chans), kind); return ed.info(pid); }),
-  close: (pid) => { ed.projectClose(pid); projects.delete(pid); },
+  close: (pid) => {
+    const key = projects.get(pid)?.key;
+    ed.projectClose(pid);
+    projects.delete(pid);
+    touched.delete(pid);
+    if (key) store?.forget(key).catch(() => {});
+  },
+  restore,
+  // what the page says of its sounds ([{ pid, ui }] in their order: name, markers, view…) and which one is shown
+  keep: (list, cur) => {
+    if (touched.size) flush(); // asked at once when the page is left: the changes still waiting go first
+    const said = list.map(({ pid, ui }) => ({ key: projects.get(pid)?.key, ui })).filter((x) => x.key);
+    return store?.keep(said, projects.get(list[cur]?.pid)?.key ?? null).catch(notKept);
+  },
+  // nothing kept any more, now or later
+  keepNothing: async () => { const s = store; store = null; touched.clear(); await s?.clear(); },
   info: (pid) => ed.info(pid),
   recipe: (pid) => ed.recipe(pid),
   peaks: (pid, a, b, bins) => ed.peaks(pid, a, b, bins, projects.get(pid).nch),
@@ -440,7 +510,8 @@ const ops = {
 function newProject(rate, nch, sid) {
   const pid = ed.projectNew(rate, nch);
   ed.load(pid, sid); // what was opened: not an edit
-  projects.set(pid, { rate, nch });
+  projects.set(pid, { rate, nch, key: newKey() });
+  touch(pid);
   return { pid, ...ed.info(pid) };
 }
 
@@ -473,6 +544,7 @@ self.onmessage = async (e) => {
   }
   const { id, op, args } = m;
   try {
+    if (restoring && op !== 'restore') await restoring.catch(() => {});
     const value = await ops[op](...args);
     const transfer = value?.buffer instanceof ArrayBuffer ? [value.buffer] : value?.px?.buffer instanceof ArrayBuffer ? [value.px.buffer] : [];
     self.postMessage({ id, ok: true, value }, transfer);

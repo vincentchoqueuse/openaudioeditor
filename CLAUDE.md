@@ -63,6 +63,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── ops.rs              # one operation of the processing list (what it does, how to redo it)
 │       ├── timeline.rs         # edit list (segments referencing sources)
 │       ├── history.rs          # undo/redo snapshots (timeline + operations)
+│       ├── store.rs            # a project written down and brought back (what the browser keeps for the next visit)
 │       ├── peaks.rs            # min/max peak pyramid for waveform display
 │       ├── effects.rs          # THE CATALOG: every processing, its parameters, `apply`
 │       ├── json.rs             # minimal JSON writer (catalog, info, recipe)
@@ -105,6 +106,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
+│   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
 │   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
 │   └── ui/                     # Vite + Svelte app
 │       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build
@@ -114,7 +116,8 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       │   ├── analysis-worker.js  # Workers (1 to 4): analysis.wasm, the jobs the engine worker hands out
 │       │   ├── player-worklet.js   # AudioWorkletProcessor: plays the blocks the worker sends
 │       │   ├── recorder-worklet.js # AudioWorkletProcessor: captures raw PCM
-│       │   └── generator-worker.js # Worker: runs a formula's signal(t), apart from the page
+│       │   ├── generator-worker.js # Worker: runs a formula's signal(t), apart from the page
+│       │   └── store.js            # the open sounds kept in the browser's own storage (OPFS), used by the engine worker
 │       └── src/
 │           ├── App.svelte      # layout, keyboard, drop
 │           ├── app.css         # tokens + shared styles, taken from OASynth's
@@ -185,7 +188,9 @@ just check      # everything that must pass before handing back:
   - Current ABI: `w_catalog`, `w_source_wav`, `w_source_pcm`, `w_project_new/close`,
     `w_load` (an opened file: not an edit), `w_insert`, `w_set_effect`, `w_remove_op`, `w_set_crop`, `w_set_monitor`, `w_base_peaks`, `w_loudness`, `w_len`, `w_info`, `w_recipe`, `w_peaks`, `w_render`, `w_columns`, `w_signal` (one signal of the channels: mix, side or one; the spectrum's input),
     `w_copy/cut/paste/delete/trim`, `w_effect`, `w_undo/redo`, `w_gc`, `w_export_wav`,
-    `w_render48k`, `w_resampled` (a range as processed, at another rate, as a new source; ABI 3), `w_ogg_begin/packet/finish`; `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
+    `w_render48k`, `w_resampled` (a range as processed, at another rate, as a new source; ABI 3), `w_ogg_begin/packet/finish`,
+    `w_project_state` / `w_project_restore` (a project written down, and brought back on sources given again),
+    `w_source_uid` / `w_source_set_uid` / `w_source_ptr` (a source's lasting name and its audio in place; ABI 5); `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
     `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4); `a_tile`
     takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
@@ -277,6 +282,32 @@ just check      # everything that must pass before handing back:
   `checkpoint` flag: a live preview pushes one undo step for a whole series of changes.
   Sources that nothing references (base, timelines, operations, history, clipboard) are freed
   (`w_gc`).
+
+### Kept for the next visit (`engine/src/store.rs`, `public/store.js`)
+
+- **The open sounds come back when the page is opened again**, as they were left: the file as opened, the crop,
+  every operation, and what the page knows of each (name, markers, view, selection, cursor, the code it was made
+  from; `session.svelte.js` `FILE`, `uiOf`), in their order, the one shown first. Nothing leaves the machine: it
+  is the browser's own storage for the site (the origin private file system), written by the engine worker.
+- **What is written**: `p-<key>.bin`, the project as the engine writes it down (`w_project_state`, the "OAEP"
+  format at the top of `store.rs`: its sources by a lasting `uid`, the base, the crop, the operations with their
+  effects' parameters by id); `p-<key>.json`, the page's words; `s-<uid>.f32`, a source's audio (planar f32,
+  written once since a source never changes, in 4 MB pieces so the sound goes on, shared by the projects that
+  stand on it); `index.json`, the order. **Effects' renderings are not stored**: bringing a project back gives
+  the sources again (read from the file straight into the engine's memory, `w_source_pcm`, `w_source_set_uid`) and does its operations again
+  (`w_project_restore` → `replay`), so the storage costs the audio as opened, and a new version of an effect is
+  what is heard. An effect the catalog no longer has is left out. **The undo history starts again.**
+- **When**: a project is saved once it has been still for 0.5 s after a change (`touch` in the worker's
+  `changes()`), the page's words 0.6 s after they change and at once when the page is left (`visibilitychange`).
+  A closed sound is forgotten, and the audio no project stands on removed (`sweep`).
+- **One tab keeps** (a Web Lock held for the worker's life): another tab open on the page starts on the test
+  signal and writes nothing. While the kept sounds come back, the worker's other requests wait.
+- **Refused without harm**: a damaged or foreign file (`restore` checks every length; that sound is forgotten,
+  the others come back), no room (`QuotaExceededError`: said once in a toast, the sound stays open, tried again
+  after something is forgotten), no such storage in the browser (nothing is kept, nothing said).
+- **Settings → Sounds**: Kept (at first) or Forgotten, which removes what was kept (`session.setKeeping`).
+- `web/test_store.mjs` runs `store.js` on a directory in memory with the real engine: a project comes back to the
+  sample, shared audio is written once, a closed sound's files go, a damaged one is dropped, no room is said.
 
 ### The JSON: processing catalog and recipe (as OASynth's descriptor tables)
 
@@ -572,7 +603,8 @@ key, a gear — never on screen by default.
 └────────────────┴──────────────────────────────────────────────┴───────────────────────────┘
 ```
 
-- **It opens on a sound**: the engine starts with the page and the first of the synthetic data, the
+- **It opens on a sound**: the sounds of the last visit, as they were left (see Kept for the next visit); the
+  first time, or when none was left, the engine starts with the page and the first of the synthetic data, the
   test signal (a linear chirp, a sinusoidal FM, a tone from 2 s, a click every second), is made,
   so there is something to see at once. Audio itself starts on the first Play or Record click
   (browsers allow it only then). No splash screen.
@@ -874,7 +906,8 @@ key, a gear — never on screen by default.
   record; '' the default) or the **system sound** (`getDisplayMedia` with `systemAudio: 'include'`:
   the person picks the screen or a tab and ticks Share audio; the image is not kept; stopping
   the share stops the recording; offered in Chromium browsers only, `CAN_RECORD_SYSTEM`); the
-  Record button and menu item say which (`recordLabel`). **Times** in m:ss.ms or samples.
+  Record button and menu item say which (`recordLabel`). **Sounds**: kept for the next visit or
+  forgotten (see Kept for the next visit). **Times** in m:ss.ms or samples.
 - **The page's CSS** in `app.css` (the inspector's `.insp` block, `.ibtn`, `.readchip`…); a
   component keeps only what is its own.
 - Tables (`.dt`): the shortcuts, the recipe.
@@ -888,7 +921,7 @@ key, a gear — never on screen by default.
 - Undo: the changes of one effect in a row (a slider moving, a point dragged) are one step;
   a crop command is one step (`#change` in `session.svelte.js`).
 - Preferences go through `remembered()` / `remember()` (`lib/prefs.js`, `localStorage`
-  behind `try/catch`). Audio never goes in the URL.
+  behind `try/catch`). Audio never goes in the URL; the open sounds are kept by the engine worker (`store.js`).
 - Short feedback (exported, error) is shown as a toast.
 - Everything is in English.
 
@@ -968,6 +1001,8 @@ key, a gear — never on screen by default.
   editable after the fact and on / off), representations as tabs under the waveform, record, play,
   export WAV / Opus / recipe, themes, shortcuts
 - [x] Sounds from a formula: signal(t) in JavaScript, run apart in a worker, made again on Apply, the synthetic data to start from, shared by a link
+- [x] The open sounds kept in the browser's storage and back at the next visit (OPFS; effects done again)
+- [x] Analyses in their own workers (1 to 4), a tile shared between them
 - [ ] Recipe replay on other files (batch)
 - [x] tfr library: STFT, reassignment (classical, Levenberg-Marquardt), synchrosqueezing,
   tiles, test signals, Rényi entropy (28 tests + doctest); wired into the viewer

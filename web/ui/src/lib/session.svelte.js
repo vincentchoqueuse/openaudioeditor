@@ -29,6 +29,11 @@ export const PANEL_W = 300;
 // the sample rates offered to resample to, Hz
 export const RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 192000];
 
+// what the page adds to a sound beside what the engine says of it (its info), at first; these are what is kept with
+// the sound for the next visit (uiOf), with its view and its markers
+const FILE = { name: '', example: null, gen: null, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, from: null };
+const uiOf = (f) => ({ ...Object.fromEntries(Object.keys(FILE).map((k) => [k, $state.snapshot(f[k])])), view: { ...f.view }, markers: $state.snapshot(f.markers) });
+
 class Session {
   engine = new Engine();
   started = $state(false);
@@ -70,6 +75,11 @@ class Session {
   settingsOpen = $state(false);
   recordSource = $state(remembered('oaeditor.recordSource', 'mic')); // mic | system
   recordDevice = $state(remembered('oaeditor.recordDevice', ''));
+  // the open sounds kept for the next visit (the engine worker's store.js: the browser's own storage for this site):
+  // the preference, and whether this tab has the storage (another tab open on the page may hold it)
+  keeping = $state(remembered('oaeditor.keep', true));
+  kept = $state(false);
+  #keepTimer = null;
   get recordLabel() { return this.recordSource === 'system' && CAN_RECORD_SYSTEM ? 'Record the system sound' : 'Record'; }
   // what is heard and drawn, to compare: -1 the sound as processed, -2 before (every effect off), k effect k alone
   monitor = $state(-1);
@@ -103,6 +113,19 @@ class Session {
       $effect(() => remember('oaeditor.recordDevice', this.recordDevice));
       $effect(() => remember('oaeditor.panelW', this.panelW));
       $effect(() => this.engine.setVolume(this.volume));
+      // what the page knows of each sound (uiOf) written a moment after it changes, with their order and the one shown
+      $effect(() => {
+        if (!this.kept) return;
+        const said = this.#said();
+        clearTimeout(this.#keepTimer);
+        this.#keepTimer = setTimeout(() => this.engine.call('keep', said).catch(() => {}), 600);
+      });
+    });
+    // the page left (closed, reloaded, put behind): written at once
+    globalThis.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden' || !this.kept) return;
+      clearTimeout(this.#keepTimer);
+      this.engine.call('keep', this.#said()).catch(() => {});
     });
   }
 
@@ -119,6 +142,7 @@ class Session {
       this.engine.on('ended', () => { this.playing = false; });
       this.engine.on('context', (ctx) => { this.ctxRate = ctx.sampleRate; });
       this.engine.on('busy', (list) => { this.work = list; });
+      this.engine.on('store', (m) => { if (m.full) this.say('No room left in the browser\'s storage: the new sounds are not kept for the next visit', 'error'); });
       this.startMeter();
       this.started = true;
     } catch (e) {
@@ -145,6 +169,45 @@ class Session {
     };
     requestAnimationFrame(tick);
   }
+
+  // ---- kept for the next visit ----
+
+  #said() { return [this.files.map((f) => ({ pid: f.pid, ui: uiOf(f) })), this.cur]; }
+
+  // the sounds of the last visit, as they were left (their effects done again; the undo history starts again) → how
+  // many came back. Asked with sounds open already (keeping switched on), the storage starts again from those.
+  restore = async () => {
+    if (!this.started || !this.keeping) return 0;
+    try {
+      const r = await this.engine.call('restore');
+      for (const { ui, ...info } of r.kept) {
+        const f = { ...FILE, name: 'Sound', ...info, view: { start: 0, span: Math.max(info.length, MIN_SPAN) }, ...(ui ?? {}), saved: info.edits };
+        f.markers = Array.isArray(f.markers) ? f.markers : [];
+        for (const m of f.markers) this.#markerId = Math.max(this.#markerId, (m.id ?? 0) + 1);
+        f.cursor = Math.max(0, Math.min(f.cursor || 0, f.length));
+        if (f.sel && !(f.sel.b - f.sel.a >= 1 && f.sel.a >= 0 && f.sel.b <= f.length)) f.sel = null;
+        this.files.push(f);
+        const { lo, hi } = this.extent(f), span = Math.max(MIN_SPAN, Math.min(f.view?.span || hi - lo, hi - lo || MIN_SPAN));
+        this.files.at(-1).view = { span, start: Math.max(lo, Math.min(f.view?.start || 0, hi - span)) };
+      }
+      if (r.kept.length) await this.select(Math.max(0, Math.min(r.active, this.files.length - 1)));
+      this.kept = r.on;
+      return r.kept.length;
+    } catch (e) {
+      this.say(`Could not bring back the sounds: ${e.message}`, 'error');
+      return 0;
+    }
+  };
+
+  // keeping switched on or off (Settings): off, what was kept is removed from the browser's storage
+  setKeeping = async (on) => {
+    this.keeping = on;
+    remember('oaeditor.keep', on);
+    if (on) { await this.restore(); if (!this.kept) this.say('Not kept: another tab has the storage, or this browser has none'); return; }
+    this.kept = false;
+    clearTimeout(this.#keepTimer);
+    await this.engine.call('keepNothing').catch(() => {});
+  };
 
   say(text, kind = 'info') {
     this.toast = { text, kind };
@@ -332,7 +395,7 @@ class Session {
   addFile(name, info, example = null, gen = null, extra = {}) {
     // amp: the waveform's amplitude zoom (1: ±1 fills a lane); band: the frequencies its time-frequency views show
     // ([lo, hi] Hz; null: all), both zoomed by Alt + wheel
-    this.files.push({ ...info, name, example, gen, saved: info.edits, view: { start: 0, span: Math.max(info.length, MIN_SPAN) }, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, markers: [], ...extra });
+    this.files.push({ ...FILE, ...info, name, example, gen, saved: info.edits, view: { start: 0, span: Math.max(info.length, MIN_SPAN) }, markers: [], ...extra });
     this.select(this.files.length - 1);
   }
 

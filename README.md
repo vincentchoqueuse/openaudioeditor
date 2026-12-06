@@ -14,6 +14,8 @@ WebAssembly, the interface Svelte; nothing is installed and no audio leaves your
   (Wigner-Ville, Choi-Williams, Born-Jordan), the Hilbert-Huang spectrum, pitch and notes (pYIN); the
   instantaneous amplitude and frequency of one component (Hilbert, Teager-Kaiser).
 - **Sounds from anywhere**: audio files, tables and NumPy arrays, the microphone, or a formula in JavaScript.
+- **Where you left off**: the open sounds, with their edits, effects and markers, are kept in the browser's own
+  storage and back at the next visit (nothing is uploaded; Settings turn it off).
 - **Markers** at a time, over an interval or over a band of frequencies, exported as JSON.
 - **Recipe**: every edit is recorded as JSON (Recipe view, export).
 - **Export** WAV (16/24-bit with dither, 32-bit float) and Opus (WebCodecs, Ogg muxed in Rust).

@@ -42,7 +42,7 @@ export class Engine {
       };
       this.worker.postMessage({ type: 'init', module });
     });
-    this.worker.onmessage = (e) => this.reply(e.data);
+    this.worker.onmessage = (e) => (e.data.type === 'store' ? this.emit('store', e.data) : this.reply(e.data));
     this.catalog = ready.catalog;
     await this.ensureRate(48000);
   }

@@ -10,6 +10,10 @@ the app in the build.
   playback ahead into the player worklet's port; plans the analyses and hands them out; encodes Opus with WebCodecs.
 - `ui/public/analysis-worker.js`: the analysis threads (1 to 4), each with its own analysis engine; a tile's columns
   are shared between them.
+- `ui/public/store.js`: the open sounds kept in the browser's own storage for the site (the origin private file
+  system) and brought back at the next visit: each project as the engine writes it down, the audio of its sources
+  written once, the page's words. Effects are done again, not stored. `test_store.mjs` runs it on a directory in
+  memory.
 - `ui/public/player-worklet.js`, `ui/public/recorder-worklet.js`: the audio thread, playing and capturing.
 - `ui/src/lib/session.svelte.js`: the page's state and actions; `engine.js`: AudioContext, worker, decode, record.
 - `test_wasm.mjs`: `node web/test_wasm.mjs` loads the real `.wasm` and runs an edit session, every effect of the

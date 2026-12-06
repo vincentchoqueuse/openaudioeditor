@@ -30,10 +30,10 @@
 
   // the engine starts with the page, on the test signal of the synthetic data, or on the formula of the link that opened it
   // (#f=…; audio itself starts on the first Play or Record click)
-  Promise.all([s.start(), formulaFromLink()]).then(([, code]) => {
-    if (s.files.length) return;
+  // The sounds of the last visit come back first (session.restore); the test signal only when there is none.
+  Promise.all([s.start().then(s.restore), formulaFromLink()]).then(([kept, code]) => {
     if (code) s.openFormula({ name: 'Shared code', code }, true);
-    else s.openExample(FIRST_SOUND);
+    else if (!kept && !s.files.length) s.openExample(FIRST_SOUND);
   });
 
 

@@ -1,7 +1,7 @@
 <!-- Settings.svelte — the cog at the bottom left and the few settings it opens above it (remembered):
      Record — the microphone (which one: the browser names them once it has been allowed to record) or the system's
      sound (a screen or a tab shared with its audio; Chrome and Edge only, else said and not offered); Times — in
-     minutes:seconds or in samples. Closed by a click outside or Escape. -->
+     minutes:seconds or in samples; Sounds — the open sounds kept for the next visit, or forgotten. Closed by a click outside or Escape. -->
 <script>
   import { session as s, CAN_RECORD_SYSTEM } from './session.svelte.js';
   import Icon from './Icon.svelte';
@@ -22,7 +22,7 @@
 
 <div class="setwrap" bind:this={box}>
   <button class="cog" class:on={s.settingsOpen} onclick={() => (s.settingsOpen = !s.settingsOpen)} aria-expanded={s.settingsOpen}
-          aria-label="Settings" title="Settings: what Record records, how times read"><Icon name="settings" size={16} /></button>
+          aria-label="Settings" title="Settings: what Record records, how times read, what is kept"><Icon name="settings" size={16} /></button>
   {#if s.settingsOpen}
     <div class="pop" role="dialog" aria-label="Settings">
       <div class="row">
@@ -42,6 +42,11 @@
         </div>
         {#if !system}<p class="note">System sound: Chrome or Edge only</p>{/if}
       {/if}
+      <div class="row" title="The open sounds, with their effects and markers, written in this browser's own storage for this site and back at the next visit. Nothing leaves this computer. Off: what was kept is removed.">
+        <span class="lab">Sounds</span>
+        <Seg wide items={[{ id: 'on', label: 'Kept' }, { id: 'off', label: 'Forgotten' }]} value={s.keeping ? 'on' : 'off'} onpick={(id) => s.setKeeping(id === 'on')} label="The open sounds, when the page is closed" />
+      </div>
+      {#if s.keeping && s.started && !s.kept}<p class="note">Not kept here: another tab has the storage</p>{/if}
       <div class="row">
         <span class="lab">Times</span>
         <Seg wide items={[{ id: 'time', label: 'm:ss.ms' }, { id: 'samples', label: 'Samples' }]} value={s.unit} onpick={(id) => (s.unit = id)} label="Times in" />
