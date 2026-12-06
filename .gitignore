@@ -1,0 +1,11 @@
+/target
+node_modules
+web/ui/dist
+.DS_Store
+__pycache__
+.ruff_cache
+.venv
+run-local.command
+.claude/
+# no documents in the repository (papers and standards stay outside it)
+*.pdf
