@@ -1,0 +1,945 @@
+# CLAUDE.md — Browser Audio Editor (Rust/WASM + Svelte)
+
+## Vision
+
+A fast, minimal audio editor that runs entirely in the browser. The goal is to replace
+Audacity-style desktop tools for everyday editing: open a URL, drop a file, edit, export.
+
+Core principles, in priority order:
+
+1. **Instant** — zero install, usable in under one second, no account, no backend.
+2. **Non-destructive** — source audio is never modified; unlimited undo/redo.
+3. **Minimal UX** — one screen, keyboard-first, one Menu button instead of a menu bar.
+   Settings open in a side panel.
+4. **Local by design** — audio never leaves the user's machine. Smart features (silence
+   removal, pitch detection) run locally in WASM.
+5. **See the sound** — time, frequency and time-frequency views (spectrum, spectrogram,
+   wavelets…) are first-class, not hidden in a menu. This is a key difference from
+   Audacity.
+
+When a decision trades simplicity against features, choose simplicity.
+
+## Reference project: OASynth
+
+The web part copies the **solution** of OASynth by the same author, not only its look:
+https://github.com/vincentchoqueuse/openaudiosynth (`web/`, `web/ui/`, `justfile`,
+`.github/workflows/pages.yml`). It covers:
+
+- the stack and tooling;
+- how the WASM is loaded (no glue code, compiled once, sent to the audio thread);
+- the layout, component set, CSS tokens and interaction rules;
+- deployment.
+
+When something is not specified here, do it the way OASynth does, adapted to audio
+editing. Never copy its synth-specific parts.
+
+## Tech stack (same as OASynth)
+
+| Layer        | Choice                                                                   |
+|--------------|--------------------------------------------------------------------------|
+| Audio engine | Rust → `wasm32-unknown-unknown`, **raw C ABI exports** (`w_*`), no wasm-bindgen, no JS glue |
+| UI           | Svelte 5 (runes) + **plain JavaScript** (ES modules, no TypeScript) + Vite |
+| State        | classes using runes in `*.svelte.js`, exported as singletons             |
+| Styles       | one `app.css`: theme tokens + every shared style; no CSS framework       |
+| Audio        | Web Audio: `AudioWorklet` for playback/recording, `AnalyserNode` for meters |
+| Tooling      | `just` (task runner), npm (`package-lock.json`)                          |
+| Tests        | `cargo test` for the engine; `node web/test_*.mjs` smoke tests on the real `.wasm` |
+| Hosting      | GitHub Pages, deployed by GitHub Actions on every push to `main`         |
+
+Runtime dependencies: as close to zero as possible (OASynth ships Svelte and little else).
+No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
+
+## Repository layout
+
+```
+/
+├── CLAUDE.md
+├── justfile
+├── Cargo.toml                  # workspace: engine, analysis, tfr; release = lto, panic abort
+├── engine/                     # Rust crate "editor" → editor.wasm (uses tfr for its FFTs)
+│   └── src/
+│       ├── lib.rs              # the w_* C ABI ONLY (thin wrappers, no logic)
+│       ├── project.rs          # Engine: sources pool, projects, clipboard, edits, render, recipe
+│       ├── ops.rs              # one operation of the processing list (what it does, how to redo it)
+│       ├── timeline.rs         # edit list (segments referencing sources)
+│       ├── history.rs          # undo/redo snapshots (timeline + operations)
+│       ├── peaks.rs            # min/max peak pyramid for waveform display
+│       ├── effects.rs          # THE CATALOG: every processing, its parameters, `apply`
+│       ├── json.rs             # minimal JSON writer (catalog, info, recipe)
+│       ├── dsp/                # gain.rs, fade.rs, normalize.rs, resample.rs
+│       │   └── design/         # filter design (IIR, FIR, minimum orders, SOS, zero-phase): Filter effect
+│       ├── decode/wav.rs       # native WAV import (PCM 8/16/24/32, float 32/64, extensible)
+│       └── encode/             # wav.rs (TPDF dither), ogg.rs (Ogg Opus muxer, RFC 7845)
+├── tfr/                        # THE time-frequency library (pure Rust, no dependency, f64) — see tfr/README.md
+│   └── src/
+│       ├── stft.rs             # STFT, window-centred convention, derived spectra (t·h, h′, t²·h, t·h′, h″)
+│       ├── window.rs           # windows + analytic derivatives, suits_reassignment()
+│       ├── reassign.rs         # spectrogram, classical and Levenberg-Marquardt reassignment
+│       ├── sst.rs              # synchrosqueezed STFT + exact inverse
+│       ├── cwt.rs              # Morlet CWT (per frame, frequency domain) + its synchrosqueezing
+│       ├── wvd.rs              # pseudo and smoothed pseudo Wigner-Ville
+│       ├── emd.rs              # EMD / EEMD / CEEMDAN, analytic signal, Hilbert-Huang spectrum
+│       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes
+│       ├── pitch.rs            # pYIN (librosa's, to the bit) and the notes of its F0 path
+│       ├── linalg.rs           # symmetric eig (Householder + divide and conquer), eigvals (Hessenberg + Francis QR), roots, LU, QR
+│       ├── cost.rs             # pre-diagnosis: estimated operations of a tile
+│       ├── tile.rs, grid.rs    # any method on a screen grid (linear / log / mel)
+│       ├── signals.rs          # fmlin, fmsin, fmconst, amgauss, impulse, noise
+│       ├── measures.rs         # Rényi entropy
+│       └── fft.rs, complex.rs  # radix-2² FFT, real FFT, plans cached (Fft::cached), C64
+├── analysis/                   # Rust crate → analysis.wasm: the a_* C ABI over tfr (lazy-loaded)
+│   └── src/
+│       ├── lib.rs              # a_tile (method, μ, window, axis…), a_spectrum
+│       ├── modes.rs            # a_emd, a_emd_work, a_emd_info, a_hht (the empirical modes)
+│       ├── subspace.rs         # a_subspace (the Spectrum's lines), tile p packing (m + 256 × order code)
+│       ├── pitch.rs            # a_pyin: the F0 path and notes of a stretch
+│       └── spectrum.rs         # Welch-averaged magnitude spectrum
+├── web/
+│   ├── README.md
+│   ├── test_wasm.mjs           # smoke test: the real .wasm under Node, through wasm-api.js
+│   ├── test_eq_curve.mjs       # the filters' drawn response (eqcurve.js) against the engine
+│   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data, errors, links
+│   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
+│   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
+│   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
+│   └── ui/                     # Vite + Svelte app
+│       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build
+│       ├── public/             # served as is (workers and worklets cannot be bundled)
+│       │   ├── wasm-api.js         # Editor / Analysis classes over the raw ABIs (shared with Node tests)
+│       │   ├── engine-worker.js    # Worker: owns editor.wasm and all PCM, feeds the player, Opus export
+│       │   ├── player-worklet.js   # AudioWorkletProcessor: plays the blocks the worker sends
+│       │   ├── recorder-worklet.js # AudioWorkletProcessor: captures raw PCM
+│       │   └── generator-worker.js # Worker: runs a formula's signal(t), apart from the page
+│       └── src/
+│           ├── App.svelte      # layout, keyboard, drop
+│           ├── app.css         # tokens + shared styles, taken from OASynth's
+│           └── lib/            # flat, one file per component or concern:
+│               ├── engine.js           # main-thread side: AudioContext, worker RPC, decode, record
+│               ├── session.svelte.js   # app state + every action
+│               ├── commands.js         # every action once: label, icon, key, run, enabled
+│               ├── generator.js        # sounds from a formula: the worker's client, the synthetic data, links
+│               ├── units.js            # what the numbers mean: dB references, ENBW, quantities
+│               ├── dataimport.js       # tables (CSV, TSV, TXT) and NumPy arrays read as signals
+│               ├── figure.js           # a view saved as a PNG figure: title, axes, colour bar
+│               ├── markers.js          # the markers as data: kinds, names, words, JSON both ways, rates
+│               ├── codeplan.js         # the Code view's JSON checked and planned (what changes)
+│               ├── theme.svelte.js, prefs.js, keys.js, icons.js, timefmt.js (times, rates,
+│               │   channels, frequencies as they read, and typed: parseFreq), draw.js (canvases,
+│               │   envelopes, marker lines / spans / tags), fields.js (Enter commits), colormap.js,
+│               │   freqscale.js, slider.js, download.js, links.js, methods.js (the TF methods),
+│               │   operations.js, stages.js, reps.js, eqcurve.js, filterdesign.js (the Filter's
+│               │   responses and exports), clipboard.js
+│               └── TopBar, SignalList, ViewTitle, EditView, CodeView, CodeEditor, Waveform,
+│                   Overview, AnalyseStack, Spectrum, SubspaceSettings, SidePanel, ProcessingStack,
+│                   FilterView, FilterDesign, AnalysisPanel, AnalysisSettings, EmdSettings, FormulaPanel, SourcePanel,
+│                   MarkersPanel, DataImport, SpectrumFrames, Busy,
+│                   CommandPalette, RecipeView, ShortcutsDialog, Param, Seg, Meter, Menu, Icon (.svelte)
+└── .github/
+    ├── workflows/ci.yml        # fmt, clippy, cargo test, wasm build, node smoke test, web build
+    ├── workflows/pages.yml     # build + deploy to GitHub Pages
+    └── ISSUE_TEMPLATE/web_bug.md   # target of Menu → Report a bug
+```
+
+## Commands
+
+```bash
+just            # list the tasks
+just wasm       # editor.wasm + analysis.wasm: cargo build --release --target wasm32-unknown-unknown
+                # (+ wasm-opt -Oz if present)
+just web        # wasm, then the Vite dev server (http://localhost:5173)
+just web-dist   # wasm, then the static build in web/ui/dist
+just test       # cargo test + node web/test_*.mjs
+just check      # everything that must pass before handing back:
+                # cargo fmt --check, cargo clippy -D warnings, cargo test,
+                # wasm build, node smoke tests, npm run build
+```
+
+## Architecture
+
+### Loading the engine (the OASynth way)
+
+- The main thread compiles `editor.wasm` **once** with `WebAssembly.compileStreaming` and
+  posts the `WebAssembly.Module` to the engine worker, which instantiates it with
+  `new WebAssembly.Instance(module, {})`. No imports, no generated glue code.
+- `analysis.wasm` is fetched and instantiated by the worker itself, the first time a
+  spectrogram or spectrum is asked for.
+- ABI: plain `#[no_mangle] pub extern "C" fn w_*` (editor) and `a_*` (analysis) on numbers
+  and pointers. `public/wasm-api.js` wraps them (`Editor`, `Analysis`) for both the worker
+  and the Node tests.
+  - Buffers go through `w_alloc` / `w_free`. Planar f32 everywhere.
+  - Errors: negative return, message from `w_last_error()`; the JS wrapper throws.
+  - ABI version: `w_abi()` / `a_abi()` (the crates' `ABI`) must equal `W_ABI` / `A_ABI` in `wasm-api.js`, else the
+    page refuses the .wasm with "run `just wasm`". **Raise both sides whenever an export's arguments change.**
+  - Panics: a panic aborts (the trap "unreachable code should not be executed"). A hook keeps its
+    message and place, read by `w_panic()` / `a_panic()`; on wasm a noting allocator records an
+    out-of-memory there too. `wasm-api.js` wraps every export: a trap throws "internal error in
+    <export>: <message>" and marks the instance `broken` (the worker rebuilds the analysis one,
+    which keeps no state). Pointer-returning exports are read unsigned (memory past 2 GB).
+  - Strings (catalog, info, recipe) come back as a pointer to a NUL-terminated JSON string.
+  - Byte results (WAV, Ogg, 48 kHz render) go to a result buffer (`w_result_ptr/len/free`).
+  - Current ABI: `w_catalog`, `w_source_wav`, `w_source_pcm`, `w_project_new/close`,
+    `w_load` (an opened file: not an edit), `w_insert`, `w_set_effect`, `w_remove_op`, `w_set_crop`, `w_set_monitor`, `w_base_peaks`, `w_loudness`, `w_len`, `w_info`, `w_recipe`, `w_peaks`, `w_render`, `w_columns`, `w_signal` (one signal of the channels: mix, side or one; the spectrum's input),
+    `w_copy/cut/paste/delete/trim`, `w_effect`, `w_undo/redo`, `w_gc`, `w_export_wav`,
+    `w_render48k`, `w_resampled` (a range as processed, at another rate, as a new source; ABI 3), `w_ogg_begin/packet/finish`; `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
+    `a_hht`.
+- Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
+  thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
+- `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
+  `web/test_eq_curve.mjs` checks the response drawn over the equalizer and the cuts
+  (`eqcurve.js`) against sines through the engine (within 1e-6 dB). `web/test_generator.mjs` runs
+  the formula worker under Node (every one of the synthetic data, the samples, the helpers, the
+  errors and their lines, the limits, the link round trip). `web/test_units.mjs` checks the
+  levels through the analysis module (a sinusoid of amplitude A at 20·log10 A; white noise's
+  density at 2σ²/fs for every window), the windows' ENBW, the quantities, and the data reader
+  (tables of every kind, NumPy arrays, Fortran order, channels first).
+
+### Threads
+
+- **Main thread**: UI and Canvas only. It never loops over samples.
+- **Engine worker** (`public/engine-worker.js`): owns the WASM instance and all PCM.
+  Edits, effects, peaks, export and analysis run here.
+- **Generator worker** (`public/generator-worker.js`): runs a formula's code, apart from the
+  page (it reaches nothing of it); ended and started again when a run is no longer wanted or
+  lasts over 8 s. Its channels go to the engine worker as a new source (`openPcm`).
+- **Player worklet** (`public/player-worklet.js`): a `MessageChannel` connects it
+  directly to the worker.
+  - The worker renders the timeline from the playhead in blocks of 2048 frames and keeps
+    about 0.5 s queued ahead (a margin for the analyses the same worker runs). The worklet plays them.
+  - A change of the sound (effect added, set, switched, removed; edit; undo / redo; monitor) is heard at
+    once: the worker's ops wrapped in `changes()` call `rewind()`, which renders again from where the ear is
+    and marks the first block `replace`; the worklet drops its queue and crossfades the old sound into the
+    new over 256 frames. Playback goes on through effect changes (a slider moved while listening); it stops
+    only when the sound moves in time (the crop; an undo, redo or removal that changes the length).
+  - The playhead follows what is heard: the worklet reports a frame with the context time it plays at,
+    `engine.heardFrame()` carries it to the time the speakers are at (`getOutputTimestamp`, so the output
+    latency, Bluetooth included, is taken out), and the session redraws it every display frame
+    (`requestAnimationFrame`), a loop wrapping. No `SharedArrayBuffer` is involved.
+- **Recorder worklet**: posts raw `Float32Array` blocks (with their peak, for the meter) to
+  the page; at stop they are concatenated and sent to the worker as one new source,
+  inserted at the cursor (or opened as a new file).
+- Output chain: player → `AnalyserNode` (Out meter) → listening-volume `GainNode` →
+  destination. The volume is outside the engine and never changes the exported audio.
+
+### Data model (non-destructive)
+
+- **Source**: an immutable buffer of planar `f32` PCM in `[-1, 1]`. Imported files,
+  recordings and the results of baked effects are all sources. Sources are never mutated.
+- **Segment**: `{ source_id, start_frame, end_frame }`.
+- **Timeline**: an ordered `Vec<Segment>`. Cut, copy, paste and delete only rewrite this
+  list.
+- **A project = its base (the file as opened, `w_load`: not an edit) + its processing list**
+  (`engine/src/ops.rs`): every operation in order (cut, delete, trim, paste, insert, effect),
+  each with what it needs to be done again (pasted segments, an effect's parameters, range,
+  on / off). The timeline is the base with the operations done in order.
+- **Effects** render their input range into a **new source** and point the segments to it.
+  Each remembers its input segments, parameters and output: done again on the same input
+  with the same parameters, it reuses the output instead of rendering.
+- **Changing an operation after the fact** (`w_set_effect`: range, on / off, parameters;
+  `w_remove_op`) does them all again from the base (`replay`); only the effects whose input
+  changed are rendered. A removed edit leaves the later operations at their recorded
+  positions (clamped).
+- **The crop** (`w_set_crop`): the part of the base the operations start from, kept in the
+  state (not destructive, undone like an edit, not in the recipe: it belongs to the file).
+  Changing it does the operations again on it, each moved by what the start moved so it stays
+  where it was on the sound. An effect made on the whole sound (`whole`, in the info and the
+  recipe) covers all of the timeline it is done on, whatever the crop and the edits before
+  it. `w_base_peaks` draws the whole file as opened.
+- **History**: snapshots of the timeline, the crop and the operations (cheap). `w_set_effect` takes a
+  `checkpoint` flag: a live preview pushes one undo step for a whole series of changes.
+  Sources that nothing references (base, timelines, operations, history, clipboard) are freed
+  (`w_gc`).
+
+### The JSON: processing catalog and recipe (as OASynth's descriptor tables)
+
+- **Catalog** (`engine/src/effects.rs`, exported by `w_catalog()`): the single source of
+  truth for every processing. Each effect has `id`, `name`, `icon`, `key`, `help` and its
+  `params` (`id`, `name`, `min`, `max`, `default`, `step`, `unit`, `labels`, `log` (a
+  logarithmic slider: frequencies, times, ratios), `help`).
+  - Today (22): gain, fade in / out, normalize (peak), **denoise** (spectral: STFT √Hann 43 ms, 75 % overlap; noise per bin from the quietest tenth of
+    the range, by minimum statistics over ±0.75 s, or — the classic way — from a noise sample: parts marked
+    with **Learn noise** (selection bar, or the card's button) as range markers (see Markers), up to 4, kept in seconds in hidden parameters
+    s1/e1 … s4/e4 (`Param.hidden`: set by a tool, never a control), their audio read from the sound before the
+    effect, outside its range too (`effects::apply_with`, cached with the op as `Rendered.extra`) and drawn
+    hatched on the waveform; decision-directed Wiener gain floored at the reduction), **de-hum** (notches at 50 / 60 Hz and harmonics), **loudness** (ITU-R BS.1770-4 / EBU
+    R 128 integrated loudness to a target, peaks limited to a ceiling), **low cut / high
+    cut** (Butterworth 12 or 24 dB/oct), **band pass / band stop** (Butterworth, scipy's
+    `iirfilter` by the bilinear transform, `effects::band_sos`: a geometric centre and a width in
+    octaves, −3 dB at the edges, 12 or 24 dB/oct per edge; the card's curve in closed form,
+    `eqcurve.js bandFilterDb`; **Edges from** a band marker sets both), **equalizer** (low shelf, peak, high shelf; RBJ
+    cookbook biquads in f64), **compressor** (peak envelope of the loudest channel, soft
+    knee, attack / release, makeup), **limiter** (look-ahead, never past its ceiling), **stereo**
+    (keep both, left or right on both, swap, mono, side on both; then the width, mid / side, and
+    the balance; a mono sound left as it is), **filter** (designed from a template, below),
+    **empirical modes**, remove DC, invert, reverse, silence. Effects get the project's sample rate.
+  - **Filter** (`dsp/design/`, as MATLAB's filterDesigner): a response (low, high, band-pass,
+    band-stop), passband edges, a transition, ripple and attenuation; Butterworth, Chebyshev I / II,
+    elliptic, Bessel (−3 dB at the edge), or a linear-phase FIR (Kaiser window, least squares,
+    Parks-McClellan); the minimum order (SciPy's *ord formulas; FIR: Kaiser's or Herrmann's
+    estimate, then the shortest odd length that meets the template) or a set one; causal or
+    zero-phase (sosfiltfilt; FIR delay removed). Ported from scipy.signal (BSD-3, see
+    `THIRD_PARTY_NOTICES.md`), Parks-McClellan written from the paper. `just filters-validate`
+    checks it against SciPy (`engine/validation/REPORT.md`, 53 checks: zpk / SOS / b, a to 1e-13,
+    orders, firwin, firls, remez, sosfilt, sosfiltfilt, every method meeting its template). The
+    UI (`FilterDesign`): gain over the template, phase, group delay, impulse, z-plane; export as a
+    C header (double and float coefficients, a reference `_process`), JSON or CSV
+    (`filterdesign.js`). `w_filter_design` gives the design as JSON.
+  - A parameter may have `when` (catalog): `id=v,v|id!=v` — shown only when it matters
+    (`slider.js` `shown`; the Filter's, the EMD effect's trials and noise).
+  - The DSP lives in `engine/src/dsp/` (biquad, dynamics, loudness, denoise…; FFTs from
+    `tfr`, the engine's only dependency), each with tests against
+    known answers: the BS.1770 coefficients and its 997 Hz reference (−3.01 LUFS per channel),
+    pyloudnorm with the standard's filters (to 1e-6 LU), filter slopes, the compressor's static
+    curve, the limiter's ceiling.
+  - The UI generates everything from it: the stack's Add effect menu, its cards'
+    `Param` rows (a slider, or a `Seg` when `labels` is set), shortcuts, tooltips.
+  - **Adding an effect = one entry in `EFFECTS`, one arm in `apply`, one test.** Never
+    write effect-specific code in the UI.
+  - Parameters are passed in table order, resolved (missing → default, clamped).
+- **Recipe** (`w_recipe()`): every edit applied to a project, in order, frames at the
+  project rate: `{"format":"oaeditor-recipe","version":1,"rate","channels","ops":[…]}` with
+  ops `insert`, `delete`, `cut`, `paste`, `trim`, `effect` (`effect` id + `params` by id,
+  `"on": false` when switched off). It is the processing list itself (also in `w_info` as
+  `ops`). Undo takes back the last change. Shown in the Recipe view, exported from the Menu.
+  - Next: replaying a recipe on another file (batch processing) needs a JSON reader in
+    the engine; keep ops replayable (no reference to sources, only ranges and params).
+
+### Units and conventions
+
+- The engine works in **frames**, never in seconds. Seconds and pixels exist only in the UI.
+- Each project has a single sample rate. The `AudioContext` runs at the project rate and
+  is recreated if a project with another rate is opened.
+- Audio stays in floating point throughout. Clamping and dithering happen **only at
+  export**.
+
+### Import
+
+- **WAV**: parsed in Rust so the native sample rate and bit depth are kept.
+- **Other formats**: decoded with `decodeAudioData`. It resamples to the context's rate,
+  so the project rate becomes the context rate.
+- Browsers start audio only after a click. The engine and the `AudioContext` are created
+  with the page (suspended); the first Play or Record click resumes it.
+
+### Waveform
+
+- When a source is created, the engine builds a min/max peak pyramid for it (256 frames
+  per bin at the base level, then ×4 per level).
+- The UI asks for the peaks of the visible range at the current zoom only and draws them
+  on Canvas.
+- Target: 60 fps scroll and zoom on a 1-hour mono file.
+
+### The tfr library (time-frequency representations)
+
+- **`tfr/` is a standalone crate**: no dependency on the editor, the browser or Python, so it
+  can move to its own repository and get Python bindings (PyO3) unchanged. Everything in
+  `f64`; conventions in `tfr/README.md` (times in samples, ω in rad/sample, window-centred
+  STFT, sinusoid of amplitude A reads A²).
+- **Methods today** (code 2, the Levenberg-Marquardt reassignment, stays in the tfr library but is
+  not offered in the app; codes of `analysis::method`): 0 spectrogram, 1 reassigned, 3
+  synchrosqueezed STFT, 4 scalogram, 5 synchrosqueezed CWT (p: the
+  wavelet, packed: kind × 1000 + its setting, `tfr::cwt::Wavelet::unpack`), 6 pseudo Wigner-Ville, 7 smoothed pseudo Wigner-Ville (time smoothing), 13 Choi-Williams (σ), 14
+  Born-Jordan (the Cohen class, `wvd::Kernel`; a lag window of 512 at first: their cost ∝ L²); 8 the Hilbert-Huang spectrum,
+  which is not a tile method: the worker decomposes the visible range (`a_emd`) and draws `a_hht` from the modes;
+  9 MUSIC pseudospectrum, 10 root-MUSIC lines, 11 ESPRIT lines (p = m + 256 × order code: 0 MDL, 1 AIC,
+  k ≥ 2 → k − 1 sinusoids) stay in `analysis` and are validated, but the page does not offer them as views (a
+  model per column is too heavy to follow a zoom): their place is the Spectrum's lines; 12 pitch and notes
+  (pYIN), the worker's own like 8: a spectrogram tile (the rep's window settings) plus `a_pyin` on the visible
+  range (kept until it changes, its work estimated as frames × pitch states and declined past twice the budget),
+  drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named).
+- **Next for notes**: Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
+  against the Python package; a piano roll and a MIDI export.
+- **Spectral editing** (`engine/src/dsp/spectral.rs`, the **Spectral edit** effect): S, or the lasso button of a
+  time-frequency tab, arms the lasso; a shape drawn on the view (simplified by Ramer-Douglas-Peucker to at most 24
+  vertices, kept as (seconds, Hz) in hidden parameters `n`, `t1`/`f1` … `t24`/`f24`) waits in `session.shape` with a
+  floating bar: **Attenuate** (−30 dB) or **Isolate** (the rest −60 dB), then becomes an effect over the shape's time
+  span ± 4096 samples (`effects::Context.offset` says where its range starts). √Hann STFT, frames every len / 4
+  (1024 / 2048 / 4096), the bins inside the polygon (even-odd) scaled, the mask blurred [1 2 3 2 1] / 9 both ways
+  (Soft); frames the mask does not touch are not transformed, so the sound is given back exactly away from the
+  shape (tested to 1e-5). The stack's shapes are outlined on every time-frequency view with their gain.
+- **Subspace methods** (`tfr::subspace` over `tfr::linalg`): a stretch (no window) modelled as sinusoids in
+  white noise. Only on the Spectrum (not as time-frequency views): it can add the lines of the selection's central 16384 samples
+  (`a_subspace`: root-MUSIC or ESPRIT, with the MUSIC pseudospectrum on a log grid), drawn as stems over the
+  Welch curve and listed (within 60 dB of the strongest; ESPRIT gives decay times). `SubspaceSettings.svelte`
+  holds the model's settings.
+- **Empirical modes** (`tfr::emd`, `analysis/src/modes.rs`): EMD (Rilling's criterion, fixed siftings or
+  S-number), EEMD, improved CEEMDAN, seeded so a view is stable. The worker decomposes the visible range plus a
+  tenth on each side, keeps it (one decomposition, keyed by range, channel, settings and `session.version`) for
+  the lanes and the HHT, and estimates its work beforehand (`a_emd_work`, samples × siftings, timed on each run)
+  against its own budgets (fast 0.6 s / balanced 2.5 s / patient 10 s). The **Empirical modes** effect
+  (`effects.rs`, `modes`) keeps the modes toggled on (a `mask` parameter: one bit per mode, 10+ and the trend;
+  shown as chips by `Param.svelte`).
+- **Pre-diagnosis**: every method has a cost formula in `cost.rs`. The worker converts it to ms
+  with a speed measured per method on the machine, then reduces the columns or declines a tile
+  over the budget (fast 120 ms / balanced 350 ms / precise 1.5 s). A new method needs its cost
+  formula, or the viewer cannot protect itself. Each method's formulas and paper are
+  cited at the top of its file. Written from the papers, never from TFTB code (GPL).
+- **Adding a method**: a module in `tfr/src`, its tests against signals whose answer is known
+  exactly (sinusoid, impulse, linear chirp + Gaussian window, energy conservation, Rényi
+  entropy), then an arm in `tile::render`, its segment length in `Spec::segment_len`, its cost in
+  `cost::estimate` and a code in `analysis::method`. The viewer picks it up through `a_tile`'s
+  `method` and `p` (and the UI's FAMILIES list in methods.js).
+- **Cross-validation against Python** (`just tfr-validate`): `tfr/examples/dump.rs` writes each
+  method's raw output; `tfr/validation/validate.py` compares it with NumPy implementations of the
+  definitions (direct sums, finite differences of the STFT phase, time-domain wavelets) and with
+  SciPy, librosa, ssqueezepy, PyWavelets, the TFTB's Python port and PyEMD (EMD, EEMD and CEEMDAN fed the
+  same noises; Rilling's loop redone in NumPy), and writes `tfr/validation/REPORT.md` (71 checks).
+  `just tfr-bench` (`bench.py`, timings inside the dump process via `TFR_BENCH=k`) times the same
+  pairs on one thread and writes `tfr/validation/BENCH.md`. A new method gets its rows there too. The report
+  records three reference bugs found on the way (librosa's half-sample time origin, two in the
+  TFTB port), so a disagreement is investigated, never tuned away.
+- **Windows and reassignment**: only windows that vanish at their ends are exact
+  (`Window::suits_reassignment`): Hann, Blackman-Harris, Gaussian with α ≥ 5. Hamming is
+  biased (≈ 0.4 bin) and not offered by the UI for reassigned views.
+
+### Analysis (time, frequency, time-frequency)
+
+- **`analysis.wasm`** (22 KB gzipped) is the C ABI over `tfr`, lazy-loaded into the **same
+  engine worker**.
+- **Tiles at screen resolution, not whole files.**
+  - `w_columns` (editor) cuts one mono window centred on each screen column of the visible
+    range; `a_tile` (analysis) turns them into `u8` levels (dB between floor and top) on the
+    rows of the frequency axis (a row covering several bins takes their max).
+  - The worker maps the levels through the page's 256-entry colormap LUT
+    (`lib/colormap.js`) and returns RGBA pixels, drawn on Canvas.
+  - While a new tile is computed, the previous one is stretched to its place.
+- **Time-frequency settings** (`AnalysisSettings`; nothing to apply, every change redraws), one set per
+  representation of View: the method (a select grouped by family: Fourier, Wavelets, Wigner-Ville, with one line on it), its own
+  parameter (μ on a log slider, the WV time smoothing; for the CWT the **wavelet** — Morlet, Morse,
+  Bump, Paul, Mexican hat, `methods.js WAVELETS` — and its one setting: ω0, P², σ, the order; their
+  defaults are the engine's, checked by test_units), the window / frame / lag window
+  (length and shape; Hamming only where nothing is reassigned; the CWT shows its lowest
+  frequency instead, from the engine: `a_wavelet_reach`, returned with each tile as `lowHz`), the display (axis linear / log / mel, floor and top in dB, colormap
+  magma / viridis / grey: perceptually uniform, never a rainbow) and the computation budget with
+  what it cost last (shown in its card's head too). Kept in `localStorage`, Reset brings back the defaults.
+- **The side panel docks** on the right of a window wider than 1100 px (the view shrinks beside
+  it, so a live change or a redrawn analysis stays visible); narrower, it floats over the view.
+- **The Edit view stays sober**: the card, then one row of icon buttons (zoom, edits, history).
+  No settings under the view: the effects and the analysis settings are in the side panel.
+- **Cursor readout** in the help line: time, frequency (Hz and note, e.g. `A4 +12 ct`).
+- **Analyse view**: the Welch spectrum of its scope (`opts.scope`, in its settings, **On**: the selection,
+  else the whole file — the default —; the whole file; or **Intervals**: the range markers ticked, by name
+  in `opts.ranges`, one curve each in its colour with a legend drawn in the plot, the reading giving every
+  curve's level, the peaks and the subspace lines of the first; `reps.js` `spectrumScopes`) — the scope is
+  the spectrum's only, the time-frequency views show the whole time line — with its strongest peaks (the
+  levels-and-loudness view was removed: the Loudness effect still measures BS.1770).
+- **Cepstrum view** (`Cepstrum.svelte`, rep kind `cepstrum`): the real cepstrum, c(q) = IFFT(ln|X|), of
+  the same Welch spectrum (`analysis::spectrum::cepstrum`, `a_cepstrum`), on the same scope and frames as
+  the spectrum (their shared settings: `FramesSettings`), a quefrency axis in ms **up to** 10–100 ms; the
+  part below 1 ms (the envelope) greyed and left out of the vertical scale; the strongest peak between 1 and
+  20 ms named: its period and F0 = 1/q with its note. Checked against a direct sum (test_units).
+- **Time-frequency roadmap** (the differentiator, possibly with the TFTB authors): done —
+  reassigned spectrogram, synchrosqueezing (STFT), the CWT and its
+  SST with five wavelets, the Cohen class (PWV, SPWV, Choi-Williams, Born-Jordan), the cepstrum; next —
+  second-order SST, constant-Q, reassigned Cohen-class distributions, spectrogram zeros, ridges and
+  the extraction of a component; a side-by-side
+  comparison of two representations on the same time axis. Each validated numerically against reference
+  outputs (TFTB / ASTRES on their demo signals). The TFTB is GPL: implement from the
+  papers, never translate its code unless its authors relicense it.
+
+### Export
+
+- **WAV**: written in Rust as 16-bit or 24-bit PCM, or 32-bit float.
+- **Opus in Ogg**:
+  - Resample to 48 kHz in Rust.
+  - Encode with WebCodecs `AudioEncoder` (`codec: 'opus'`) after feature-detecting it.
+  - Mux into Ogg in Rust following RFC 7845 (`OpusHead`/`OpusTags`, pre-skip, 48 kHz
+    granule positions).
+  - The encoder's pre-skip is read from its `OpusHead` when it gives one (else 312); each
+    packet's duration from its TOC byte (`opusPacketSamples`).
+  - If WebCodecs Opus is missing: a clear toast today; later, **lazy-load** a libopus
+    WASM fallback.
+- The file is downloaded through a `Blob` URL. Nothing is uploaded.
+
+## Scope
+
+### V1 — MVP
+
+- Opens on the test signal of the synthetic data; the open sounds and the synthetic data (folded) in the sidebar. Drop works anywhere.
+- Waveform with overview, zoom/scroll, selection, playhead, play/pause/seek. Zoomed in far
+  enough, the waveform shows individual samples (dots joined by lines).
+- The waveform on top, the representations (spectrogram and the others, `analysis.wasm`) under
+  it on the same time axis: selection, cut / paste and the playhead work the same on all.
+- Cut / copy / paste / delete / trim to selection / select all.
+- Unlimited undo/redo.
+- Gain, fade in, fade out, normalize (peak) on the selection or the whole file.
+- Microphone recording, with `echoCancellation`, `noiseSuppression` and `autoGainControl`
+  off.
+- Export to WAV and Opus/OGG.
+
+### V2 — Analyse view
+
+A view with its own `Tabs`. All tabs share the time axis and the selection.
+
+- **Time**:
+  - waveform with RMS and peak envelopes;
+  - crest factor, DC offset and clipping report for the selection;
+  - optional zero-crossing rate curve.
+- **Spectrum** (Fourier) of the selection:
+  - Welch-averaged FFT magnitude in dB, on a log or linear frequency axis;
+  - choice of window;
+  - peaks labelled in Hz and note name;
+  - an optional phase plot;
+  - a live mode that follows the playhead during playback.
+- **Spectrogram**: STFT with every shared control, plus the **reassigned spectrogram**
+  (sharper in both time and frequency).
+- **Constant-Q**: one bin per semitone (or finer), suited to music and pitch.
+- **Scalogram (wavelets)**: continuous wavelet transform with a complex Morlet wavelet.
+  - Settings: log-spaced scales, number of voices per octave and the wavelet's central
+    frequency (time/frequency trade-off).
+  - Display: magnitude, with the cone of influence shaded.
+- **Silence removal**: energy-based VAD in Rust with threshold, minimum length and
+  padding. Detected silences are listed in a table and drawn on the waveform; the user
+  confirms before they are removed, as a single undoable step.
+- **Fundamental frequency (F0)**: YIN/pYIN in Rust. A pitch curve (Hz + note name) is
+  drawn over the waveform, with voiced/unvoiced regions.
+
+### V3 — Ideas (not before V2 is done)
+
+- **Spectral editing**: select a time-frequency box on the spectrogram and attenuate or
+  remove it (a click, a whistle, a cough). Done with STFT masking, then overlap-add
+  resynthesis.
+- Other time-frequency representations: smoothed pseudo Wigner-Ville, synchrosqueezing
+  (wavelet or STFT), multitaper spectrum.
+- Discrete wavelet decomposition (DWT) as a view of detail levels per band.
+
+### Out of scope (do not build unless asked)
+
+Multitrack, MP3/FLAC export, other effects, plugins, accounts, cloud storage, any
+backend, collaboration.
+
+## UX and visual design (as in OASynth `web/ui`)
+
+### Layout: the sounds on the left, the effects on the right, the sound always in the middle
+
+Simple at first sight: one action per place, nothing said twice. The sidebar on the left is where
+the sound comes from; the panel on the right holds the **effects** (one large Add effect); the
+middle is the waveform and, under it, the representations as tabs, so an effect changed is seen
+at once on the one shown. Advanced tools (the Code view, the spectral lasso, the other export
+formats, times in samples, the views' settings) are one step away — the Menu, the palette, a
+key, a gear — never on screen by default.
+
+```
+┌────────────────┬──────────────────────────────────────────────────────────────────────────┐
+│▌OpenAudioEditor│ ‹ Test signal ● ›             ⟲ ▶ ●            🔊 ──●  [⤓ Export|˅] ☰ │
+├────────────────┼──────────────────────────────────────────────┬───────────────────────────┤
+│ [+ Open a sound…] │ ┌ 0:01.200 / 0:04.000   Before ↶ ↷ −Fit+ 🔍 ┐ │ Effects                   │
+│ OPEN           │ │ (overview: whole file, crop, view)          │ │ [ + Add effect        A ] │
+│  Test signal ● │ │ waveform, ruler, selection + its bar        │ │ On the whole sound…       │
+│  interview.wav │ └─────────────────────────────────────────────┘ │ › Denoise 12 dB      ⏻ − │
+│ SYNTHETIC DATA›│ ┌ [Spectrogram] Spectrum ───────────────── ⚙ ┐ │ › Gain +2 dB         ⏻ − │
+│                │ │ the representation of the tab picked        │ │                           │
+│ ◐  GitHub  ⊕   │ └─────────────────────────────────────────────┘ │                           │
+└────────────────┴──────────────────────────────────────────────┴───────────────────────────┘
+```
+
+- **It opens on a sound**: the engine starts with the page and the first of the synthetic data, the
+  test signal (a linear chirp, a sinusoidal FM, a tone from 2 s, a click every second), is made,
+  so there is something to see at once. Audio itself starts on the first Play or Record click
+  (browsers allow it only then). No splash screen.
+- **Sidebar** (`SignalList`, 232 px, the whole height of the page: the brand on top, "OpenAudioEditor by
+  Choc", level with the top bar; at the bottom, as OASynth's, the theme, GitHub and the author's site;
+  under the top bar, its height capped, on a narrow screen): where the sound comes from.
+  - **Open a sound** on top, one menu of where a sound comes from: **Audio file…** (WAV read in
+    Rust at their own rate, 8 to 32-bit and float; FLAC, MP3, OGG, M4A, a video's soundtrack
+    decoded by the browser; ⌘O; drop works anywhere), **Data file…** (CSV, TSV, TXT, NumPy
+    `.npy`; see Data), **Code…** (see Sounds from code; such a sound is marked with the code icon
+    in the list), **Record** (R: the microphone, or the system's sound, as Settings say). Audio and data have their own file filter. The
+    menu, each entry with its icon and a line, is wider than the sidebar (outside its scroll).
+  - **Open**: every open file — opened, recorded, or made from code — with its length, rate and
+    channels (the only place they are written), a dot when edited since opened or exported, ×
+    to close it; the one in the view marked.
+  - **Synthetic data**, folded under their heading (unfolded while no file is open; the choice is
+    remembered): no audio file is shipped; each is a formula of `generator.js` (`FORMULAS`: name,
+    desc, what it makes, code), made in the page by the generator worker (deterministic): test
+    signal, linear and exponential chirps, Gaussian atoms, two close tones, impulses, synthetic
+    vowels, birdsong, noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo,
+    48 kHz), ping-pong (stereo), AM and FM (stereo), a tone in noise, a plucked string. A click
+    opens one (`session.openExample`; it moves to Open, its code in the Source tab: changed and
+    applied, it is no longer the one of the list). The same list is what a new formula starts
+    from (Start from) and the palette's "Synthetic data: …".
+- **Stereo**: the waveform has a lane per channel; each time-frequency representation and the
+  spectrum analyse one signal, chosen by **Channel**: Mix (the mean), Left, Right, or Side
+  (half the difference: what is not in the centre). Shown for a sound of two channels or more
+  (the engine's `columns(…, which)`: -1 mix, -2 side, else that channel). The levels are per
+  channel. The **Stereo** effect swaps the channels, sets the width and the balance; **Stereo to
+  mono** makes them one signal on both: Mix, Left, Right, or Difference ((L − R) / 2: what is
+  mixed in the centre, often the voice, cancels out), with **Bass** (Hz, Difference only): the
+  mix below it kept, zero-phase Butterworth 4 (`dsp::stereo::to_mono`).
+- **Top bar** (`TopBar`, a grid so the transport stays centred): left, the file between ‹ ›
+  (shown with two files or more; a dot when edited since opened or exported: a click reverts);
+  middle, **loop**, **play** (larger), **record** (while recording, its time and input meter);
+  right, the output meter (only while playing), the listening volume, **Export** (one click:
+  WAV 24-bit of the sound as processed, or of the selection; its arrow: WAV 16 / 32-bit float,
+  Opus, the recipe), the **Menu** (open, record, undo / redo, revert, close, the project as
+  code, the recipe, times in samples, the palette, shortcuts, theme, source code, report a bug).
+- **Code** (`CodeView`, `CodeEditor`: CodeMirror 6, lazy-loaded; from the Menu or the palette,
+  back by its button or Escape): the project as JSON (file, crop, operations as the recipe);
+  Copy, Paste (applied at once), Reload, Apply (Cmd/Ctrl+Enter, `session.applyCode`: effects
+  changed, removed or added at the end, the crop moved, edits only removed; an error says what
+  and where). The editing keys are off there (Space, ⌘K, ⌘O and ? still work).
+- **Middle** (`EditView`): the editor card — its head says where the cursor is (/ the length)
+  or the selection (a → b · its length), and holds the few tools always there, as Descript's:
+  Before (when there are effects), paste (when the clipboard holds something), undo / redo, the
+  zoom (−, the factor, which fits on a click, +), the search (⌘K) and a gear (the Source tab, as a
+  view's gear opens View); then the overview (always there, so the
+  layout never moves: the whole file, the part kept lit, the part in view as a box once zoomed in) and the waveform, 160 px, where the selection is dragged
+  (what the pointer reads floats in its corner). The selection's **edges are handles** (as a
+  clip's trim handles in CapCut or iMovie): a line with a grip, on the waveform and on a
+  time-frequency view, dragged to move that edge, its time shown in a chip while hovered or
+  dragged. Over a selection floats its **bar** (as Notion's or Google Docs'): its length, play
+  it, cut, copy, delete, trim, **Effect…** (the command palette, effects only, on the
+  selection), **Learn noise**. Then the representations as **tabs** (`AnalyseStack`): one shown at
+  a time, as tall as the page allows (`VIEW_H`); a tab dragged sideways moves it, the others
+  making room; the **gear** opens the views' settings in the panel on the right, its tooltip
+  says what the view cost; only a declined view says so beside it. A time-frequency one shares
+  the waveform's time axis, zoom and selection (dragging on it selects). The tab shown is
+  remembered. More tabs than room: the wheel scrolls them sideways, the edges fade where some
+  are hidden, the tab shown is kept in sight (also when the bar narrows). With no file: a drop
+  zone, Open a sound, Record, and the first synthetic data as chips.
+- **Panel on the right** (`SidePanel`, as Figma's right panel; under the view on a narrow
+  screen): four tabs, the sound going down (`stages.js`), everything in them editable —
+  **Source** (O), **Effects** (P, at first), **View** (V; the gear of a view opens it, adding an
+  effect shows Effects, a new formula Source), **Markers** (K). Its left edge dragged sets its width (300 px to
+  60 % of the page; 300 at first (`PANEL_W`), double-click: back; remembered). Items are one row each (chevron, kind, name, what it is set to;
+  its actions on hover) that unfold into compact rows: a muted label, a control. Number fields
+  as Figma's: the label dragged sideways scrubs the value (Shift: finer), a click on the value
+  types it, a double-click on the label resets it. Styles: the `.insp` block of `app.css`.
+  - **Source** (`SourcePanel`): the sound — its name (typed: renamed everywhere), what it is
+    (audio file, recording, formula, resampled from another), rate, channels, length;
+    **Resample**: a new sound at the rate chosen (8 to 192 kHz), this one as processed — its
+    effects rendered in it, its markers along (those past the new Nyquist left) —, the original
+    untouched (windowed sinc, Blackman, 32 zero crossings, cut-off lowered when going down;
+    `dsp/resample.rs`, a polyphase table when the rates' ratio is a small fraction); for a
+    formula, its code (`FormulaPanel`, filling the tab). Data only: its unit, scale and dB ref.
+    The crop is not here: it is an effect (below).
+  - **Effects** (`ProcessingStack`): **Add effect** on top, large (the palette, effects only: a
+    few letters of the name; A or /), with what it will act on (the selection, else the whole
+    sound); first the **Crop** (`CropCard`), there for every sound from a file (done first, before
+    every effect; Add effect → Crop: to the selection): its start and end typed, the selection or
+    the whole file in one click. Its ends are shown by the **Start and End flags on the waveform**:
+    a tab in the ruler, a line down the view. They are not dragged: the crop is set by a command only
+    (Crop to the selection, a bound typed, the whole file again; one undo step each), and the view then
+    shows what is kept (`setCrop`). The time views show the sound and,
+    beside it, greyed, the parts of the file the crop leaves out (`session.extent`: the view runs from
+    −head to length + tail, in the sound's frames; the waveform draws them from `basePeaks(a, b)`, the
+    analyses compute only the sound); Fit shows the whole file. The **`Overview`** above only
+    navigates (always there: the layout never moves). Not destructive: the
+    effects are done again on it, each staying where it was on the sound. Then
+    one item per operation in the order it was made (the power switch turns an effect on /
+    off, − removes). Unfolded, an effect shows its range (in / out typed, the selection, the
+    whole sound) and its settings (`Param` rows from the catalog). The **equalizer, low cut and
+    high cut** show their frequency response above the settings, as OASynth's EQ (`FilterView`,
+    computed by `eqcurve.js` with the engine's cookbook formulas): the whole curve, each band
+    faint in its colour, a point per band — drag it (frequency sideways, gain up and down; a
+    cut's point only sideways, at −3 dB), the wheel over the peak sets its Q, a double-click puts
+    a gain back to 0 dB; dimmed when the effect is off. Every change is live; the changes of one
+    effect in a row are one undo step. No Apply / Cancel.
+  - **Markers** (`MarkersPanel`): four kinds, per sound (`file.markers`: `{ id, kind, at, to?,
+    name, color }`, times in s, frequencies in Hz): **time** (a point), **range** (an interval of
+    time, `at`–`to`), **freq** (a frequency), **band** (`at`–`to` Hz). A row on top adds one
+    (Time / Range / Freq. / Band, its value — and its end for a pair —, a time as the editor
+    writes them, Hz with 1.5k understood; empty: the cursor, the selection, the frequency pointed
+    or an octave around it —, a name, T1/R1/F1/B1 by default; Add or Enter; a value out of range
+    is said). Each one's colour (a palette of eight), name, start and end are edited in place, go
+    to (a time: the cursor there; a range: selected), remove. Export as JSON (`{ file, rate,
+    markers: [{ kind, at, to?, unit: s | Hz, name, color }] }`; also in the Export menu and the
+    palette) and import from such a file (added to the sound's). **M** adds a time marker at the
+    cursor, or a range over the selection when there is one; **⇧M** one at the frequency under
+    the pointer on a time-frequency view or the spectrum (`session.hoverFreq`; else 1 kHz). Drawn
+    on the views — a time across the waveform and the time-frequency views with a flag; a range
+    as a tinted band with its edges; a frequency across the time-frequency views and the
+    spectrum; a band as a tinted strip there — so on the images saved too. Kept in the project's
+    JSON (Code view: `markers`), and applied back from it. Times stay where they are when the
+    sound is edited (they are not moved by a cut).
+    - **Marker tools** (`MarkerTools`, `markertools.js`): in the editor card's bar, left of
+      Before (Before always there, off without effects: the bar never moves): Select, Time, Interval, Frequency, Band (and the list, with its count). With a
+      tool, a click adds a point marker, a drag draws an interval (on the waveform and the
+      time-frequency views) or a band (on the time-frequency views — vertically — and the spectrum);
+      an interval or a band drawn too narrow (10 ms, 1 %) is dropped. With any tool, a marker's end
+      is dragged on the views (its cursor says so); the drag ends through `moveMarker` (one move:
+      the Denoise follows its interval). The marker added or picked (`markerFocus`) is outlined on
+      the views and highlighted (in sight) in the list; a row clicked picks it; a click beside the
+      markers un-picks it. **Delete** removes the marker picked, else the selection. Escape: Select.
+    - **Editing a marker where it is** (`MarkerBubble`, `session.markerEdit`): a click on a marker on a
+      view (its line, an end, its name tag) opens a bubble beside the pointer: its name, its place
+      (typed as in the list: `markers.valueText` / `readValue`, `session.placeMarker`), its colour,
+      go to it, remove it; a double-click opens it with the name to type. Enter or leaving a field
+      commits; Escape, a click elsewhere or Delete (outside a field: removed) closes it. The **name
+      tag is a handle** (`markertools.hitMarker` with the view's `tag(m)`, `draw.tagSize`): a point
+      marker's moves it; an interval's or a band's moves all of it (`part: 'body'`: an interval by the
+      difference, a band by the ratio, kept within the sound or the band), so a drag inside an
+      interval off its tag still selects.
+    - **Right-click on a view** (`ContextMenu`): the marker under the pointer (remove it), the
+      selection (Crop to the selection: the view then shows what is kept;
+      zoom to it; an interval marker; delete it), else a time marker there; Keep the whole file
+      when cropped; Show the whole file.
+    - **Ranges are what effects learn from**: the Denoise's noise parts are range markers. Learn
+      noise on a selection makes a range "Noise N" (or reuses the one with the same times) and
+      gives it to the Denoise (`useNoiseRange`: adds one, or fills a free slot of the open one);
+      the card names its parts by marker (a colour dot; the times if the marker was removed) and
+      offers the unused ranges ("Add an interval…"). The link is by equal times (`rangeOf`):
+      moving a range (`moveMarker`) moves the Denoise's part with it, one undo step; the noise
+      hatch is not drawn over a part that is a marker (the marker shows it).
+  - **View** (`AnalysisPanel`): the tabs of the middle as items in their order (up, down, − on
+    hover); unfolded, the settings (live), and that one shown in the middle. **+** adds one:
+    any time-frequency method (several at once, each with its own settings, to compare them),
+    the **Intrinsic mode functions** (`Waveform mode="modes"`: one lane per mode, each scaled to
+    its own peak, named with its mean frequency and share of the energy; settings in
+    `EmdSettings`, shared with the Hilbert-Huang spectrum), the **Spectrum** (Welch: frame,
+    window and overlap; its settings open on a drawing of the frames, as the equalizer's on its
+    curve — `SpectrumFrames`: the first frames with the window's shape and the hop, the stretch
+    analysed with every frame's start, the frames averaged; its peaks in Hz and notes;
+    optionally the subspace lines: MUSIC, root-MUSIC, ESPRIT), of the selection, else the whole
+    file, as processed. Out of the box, under the waveform (the time): the spectrum and the
+    spectrogram; the others on demand. The list is remembered (`reps.js`, `localStorage`
+    `oaeditor.views`; a remembered kind since removed is dropped). The palette adds one too.
+- **Busy** (`Busy.svelte`): once a request to the engine (or a run of code) has lasted 300 ms, a
+  thin bar runs under the top bar and a word at the bottom of the view says what is computed
+  and for how long ("Decomposing into modes (EMD)… 2.4 s"); a view being computed says
+  "Computing…" over itself after 400 ms. The engine reports its requests not answered yet
+  (`engine.inFlight()`, the `busy` event; `session.work`). Quick ones never show.
+- **Units, said everywhere** (`units.js`): every level is a power normalized so a sinusoid of
+  amplitude A reads 20·log10 A — **dBFS** for a sound (1 = full scale), **dB re** the file's
+  reference for data (`file.unit`, `file.scale`: "dB re 2 mV"); never a bare "dB". The
+  waveform's lanes are labelled (±1 and 0, or in the unit; L / R), the time-frequency views
+  carry "Hz" on their axis and a **colour bar** (the colormap from the floor to the top, in the
+  file's dB). Both scales sit in a **48 px margin on the right of every time view** (`Waveform`
+  `GUTTER`: the plot is `pw` wide, the times map to it), so the views stay aligned and nothing
+  covers the data; an image saved keeps the waveform's margin and redraws the colour bar as a
+  figure's (the canvas says where its plot ends: `data-plot`), their reading under the pointer gives the level (from the tile's 256 steps), and
+  their settings, under a folded **Details** (remembered, with the budget and the reset), say
+  what is drawn: the levels, the window and its resolution, the columns
+  at this zoom (one per pixel: the time between them follows the zoom; reduced by the budget is
+  said), the frequency range. The Spectrum says its unit on its axis and in its readings, offers
+  **Levels: Power or Density** (dB/Hz: the power less 10·log10(2 · ENBW in Hz)); its values are
+  `scipy.signal.welch`'s (checked to 2e-6 dB; no detrending, whole frames only). No code is
+  shown in the panels (Python / MATLAB equivalents were tried and removed: they cluttered). A wrong setting is said: a window longer
+  than the sound.
+- **Images** (`figure.js`): the Export menu's Image of the waveform and Image of the view shown,
+  or the picture button beside a view's gear: a PNG with the sound's name, a line of what is
+  drawn (method, settings, unit, stretch), the view, a time axis under a time-frequency view, the
+  colour bar with its levels and unit, the date.
+- **Data** (`dataimport.js`, `DataImport.svelte`): a table (comma, semicolon with a decimal
+  comma, tab or spaces; a header or not; # and % lines skipped) or a NumPy array (float or
+  integer, 1-D or 2-D, C or Fortran order, the channels as the short dimension). The dialog
+  shows what was found and the first rows; the columns to keep as channels (up to 8), the time
+  column (named so, or rising evenly; its mean step gives the rate, ms and µs understood) or a
+  rate typed, the unit (read in a header: "lead I (V)"), and whether to divide by the peak (on
+  by default: the factor is kept, the axes and levels say the values). Rates are whole hertz,
+  1 Hz to 10 MHz. Browsers play 8 to 192 kHz: data outside is heard faster or slower, and a chip
+  by the transport says by how much (`session.speed`, from the sound card's rate). Formulas
+  take the same rates.
+- **Zoom**: in time, Ctrl/⌘ + wheel (around the pointer; a wheel notch is at most ×1.8), + / −,
+  the zoom group; in Y, Alt + wheel — the waveform's amplitude (`file.amp`, up to ×1000, what
+  goes past clipped at the lane's edges), the frequencies of the time-frequency views
+  (`file.band`, [lo, hi] Hz, zoomed in the scale's own coordinates by `freqscale.zoomBand`,
+  computed again for that band, the labels from `freqTicks`); a chip by the zoom group says it
+  and brings all back (`fitY`). The waveform draws the samples as a line while a pixel holds
+  fewer than 4 of them, and joins each column of peaks to the one before (no gaps). The
+  Spectrum zooms on its own: Ctrl/⌘ + wheel in frequency (then the wheel moves along), Alt +
+  wheel in level, a double-click shows all.
+- **Compare and loop** (as Lightroom's before / after): hold **B** (or the **Before** button of
+  the editor card's head) to hear and see the sound with no effect; **Alt-click an effect's
+  power switch** to hear and see it alone (Escape or Alt-click again ends it). A chip over the
+  views says what is heard. The engine's monitor (`w_set_monitor`): a timeline replayed with the
+  effects off (or one alone), the edits kept so the positions match; playback (rendered
+  again at once from where the ear is), the waveform, the overview and the time-frequency
+  views read it; measures and exports keep the project's audio; any change of the processing
+  ends it. **Loop** (**C**, or the button by Play): the selection, else the whole sound, plays
+  again and again, seamless, while you adjust; remembered.
+- **Command palette** (`CommandPalette`, ⌘K, as Linear's, Raycast's or Figma's quick actions):
+  every effect (added on the selection or the whole sound), the representations (show, add),
+  the edits, crop the source, learn the noise, the spectral lasso, playback, exports, the open
+  files and the synthetic data, the Code view, times in samples, the
+  theme, found by typing (each word anywhere, better at a word's start; ↑ ↓, Enter, Esc).
+- **Sounds from code** (`generator.js`, `FormulaPanel`, `public/generator-worker.js`; "Code" in
+  the page, with the code icon; "formula" in the code): the
+  sound is the JavaScript of `signal(t, n)`, called once per sample (t in seconds, n its index;
+  a number, or an array for several channels), with `duration` (3 s) and `rate` (44100) when
+  given; `export` before them is accepted. In scope without `Math.`: Math's functions, PI, E,
+  TAU, and `rand()`, `randn()` (seeded: the same code gives the same sound; Math.random too),
+  `gauss(t, t0, σ)`, `chirp(t, f0, f1, T)`, `expchirp(t, f0, f1, T)`, `fade(t, T, d)` (in and
+  out, a raised cosine over d seconds), `square(x, duty)` and `sawtooth(x, width)` (as
+  MATLAB's, period 2π), `sinc(x)`, `step(t, t0)`, `rect(t, a, b)`, `midi(note)`, `db(x)`. A state
+  may live outside the function (a filter, a phase, a delay line): the first call is sample 0,
+  once. Up to 24 M samples (frames × channels). The editor (CodeEditor, `lang="js"`: JavaScript's
+  colors, lines wrapped) changes nothing while you type, as in an editor: a dot says the code is
+  modified, **Apply** (Cmd/Ctrl+Enter or +S) makes the sound again, Revert brings back the code it
+  was made from; a change not applied is kept per sound while another is shown (Start from fills
+  the editor, to apply). The waveform, the views and playback follow an Apply. A syntax error is underlined from the
+  parse, a run's error marked on its line (from the stack) and said under the editor; a peak
+  above 1 is said too (it clips when exported). Made again, the sound keeps its effects
+  (applied again in order, their ranges scaled to a new rate, clamped to the new length); its
+  edits (cut, paste…), which held the old audio, are dropped and said so; the undo history
+  starts again. **Start from**: the synthetic data (the sidebar's list). **Copy link**: the page's address with the
+  formula in it (`#f=`, deflate-raw, base64url); the page opens on it (named Shared formula).
+  The project's JSON (Code view) carries the formula, and applying a changed one makes the
+  sound again.
+- **The recipe** (the processing list as JSON) opens from the Menu in a dialog.
+
+### Look
+
+- **One monospace face everywhere** (`--mono` = `--sans`), 12.5 px,
+  `font-variant-numeric: tabular-nums`.
+- Tokens in `app.css`: `--bg --side --surface --text --muted --faint --track --line
+  --accent --hot --ok --warn --radius --shadow`, in light and dark.
+  - Themes (`theme.svelte.js` `THEMES`, picked from the sidebar's theme menu with a swatch each, or
+    cycled by the command): as the system, light, dark, then four **instrument panels** of
+    science-fiction films — HUD (cyan), Nostromo (amber), Phosphor (green), Mono (black and white, red
+    kept for alarms). `data-theme` on `<html>` sets the tokens; `data-hud` the panels' shared
+    decoration: radius 2 px, a grid behind the middle, faint scan lines, corner brackets on the
+    cards, tracked capitals for headings, a glow on what draws data. Each panel draws magma in its
+    own hue (`colormap.js` `shownMap`: ice, amber, phosphor, grey). No motion. A theme change bumps
+    `theme.rev`: `draw.js` `prepare` reads it, so every canvas draws again, and the session's version.
+- **One accent color**; `--accent-soft` = 16 % of the accent. Text on the accent is dark
+  or white depending on its luminance.
+- Surfaces come in two steps with hairlines. Card radius is 12 px and control radius
+  7 px. Toolbar controls are 30 px high.
+- Waveform: drawn in the accent color. The selection is `--accent-soft`, the playhead a
+  `--text` line, and clipped samples are marked in `--hot`.
+
+### Interface rules
+
+- **One component per kind of control, used everywhere.**
+
+  | Component   | Used for                                          |
+  |-------------|---------------------------------------------------|
+  | `Seg`       | a mode among a few words (fade curve: linear / log / S) |
+  | `Param`     | label · control · value in its unit (a select past four choices) |
+  | `Menu`      | every menu (the top bar's, Add effect, Add a representation) |
+  | `Icon`      | 16×16 SVG paths named in `lib/icons.js`           |
+
+- **Every action is written once** (`lib/commands.js`): the Menu, the command palette, the
+  editor card's head and the selection bar take their label, icon, key, action and enabled
+  state from it; `App.svelte` binds the keys to the same session functions.
+- **Formats once** (`lib/timefmt.js`): times, rates, channels and frequencies read the same
+  everywhere, and a frequency typed reads the same everywhere (`parseFreq`: 1500, 1.5k,
+  1,5 kHz — the effects' settings, the markers, a data rate; what a setting shows types back).
+  **Canvases once** (`lib/draw.js`): sized in device pixels, the theme's colours, the envelope,
+  a marker's line, span and name tag. **Logic out of the components and the session when it
+  is pure** (`markers.js`, `codeplan.js`, `eqcurve.js`, `units.js`…), each with its Node test;
+  the session keeps the state and says what happened.
+- **Little text on screen**: what is shown is values, units and readouts; an explanation is
+  the tooltip of what it explains (a setting, a button, a label), never a paragraph under it.
+  An empty list says so in two words ("No marker"). Choices in the panels size their buttons to their
+  labels (`.seg.wide`), labels kept short (Selection / All / Ranges).
+- **The ☰ menu holds what has no button of its own**: the project as JSON, the recipe, revert,
+  the palette, the shortcuts, the links (opening, recording, undo, closing and the theme have
+  their buttons).
+- **Settings** (`Settings.svelte`: the cog at the bottom left, a small panel above it, remembered):
+  **Record** from the microphone (which one: `engine.microphones()`, named once the page may
+  record; '' the default) or the **system sound** (`getDisplayMedia` with `systemAudio: 'include'`:
+  the person picks the screen or a tab and ticks Share audio; the image is not kept; stopping
+  the share stops the recording; offered in Chromium browsers only, `CAN_RECORD_SYSTEM`); the
+  Record button and menu item say which (`recordLabel`). **Times** in m:ss.ms or samples.
+- **The page's CSS** in `app.css` (the inspector's `.insp` block, `.ibtn`, `.readchip`…); a
+  component keeps only what is its own.
+- Tables (`.dt`): the shortcuts, the recipe.
+- Number settings (`Param`, `lib/slider.js`): drag the label sideways to scrub (Shift: finer),
+  click the value to type it, double-click the label or the slider to reset; Shift while
+  dragging a slider is 10× finer, the arrows step.
+- Every button has a tooltip naming its shortcut. `?` opens the shortcuts sheet; ⌘K the
+  command palette. `Escape` closes any dialog, else clears the selection.
+- Space plays/stops everywhere except where a control needs the key
+  (`keyIsForControl()` in `lib/keys.js`).
+- Undo: the changes of one effect in a row (a slider moving, a point dragged) are one step;
+  a crop command is one step (`#change` in `session.svelte.js`).
+- Preferences go through `remembered()` / `remember()` (`lib/prefs.js`, `localStorage`
+  behind `try/catch`). Audio never goes in the URL.
+- Short feedback (exported, error) is shown as a toast.
+- Everything is in English.
+
+## Keyboard shortcuts (`Mod` = Ctrl on Windows/Linux, Cmd on macOS)
+
+| Key                     | Action                                 |
+|-------------------------|----------------------------------------|
+| `Space`                 | Play / stop                            |
+| `Mod+X` / `C` / `V`     | Cut / copy / paste                     |
+| `Delete`, `Backspace`   | Delete the marker picked, else the selection |
+| `Mod+Z` / `Mod+Shift+Z` | Undo / redo                            |
+| `Mod+A`                 | Select all                             |
+| `+` / `-`               | Zoom in / out                          |
+| `Home` / `End`          | Go to start / end                      |
+| `R`                     | Start / stop recording                 |
+| `O` / `P` / `V` / `K`   | Right panel: Source / Effects / View / Markers |
+| `M` / `⇧M`              | A marker at the cursor / at the frequency pointed |
+| `B` (held)              | Before: no effect, heard and drawn     |
+| `C`                     | Loop on / off                          |
+| Alt-click an effect's eye | That effect alone (Escape ends)      |
+| `Mod+K`                 | Command palette                        |
+| `T`                     | Trim: keep only the selection          |
+| `0`                     | Zoom to the whole sound                |
+| `Mod+E`                 | Export                                 |
+| `?`                     | Shortcuts sheet                        |
+| an effect's letter      | Add it (`G` gain, `N` normalize, `E` EQ, `D` denoise, `L` loudness…) |
+| `Escape`                | Close the dialog, clear the selection  |
+
+## Performance budgets
+
+- Initial load (JS + CSS + WASM, gzipped): **< 1 MB** (today about 120 KB). Lazy-load anything optional
+  (Opus fallback, analysis).
+- Reassigned tiles cost 2 (classical) to 3 (Levenberg-Marquardt) complex FFTs per column: keep
+  them interactive at screen resolution (one frame per column).
+- Time to interactive on a mid-range laptop: **< 1 s**.
+- Timeline edits (cut/paste/delete/undo): **< 16 ms**.
+- Spectrogram: the first coarse tile of the visible range appears in **< 100 ms**, and
+  scroll/zoom never freezes the UI. The CWT may be slower but must be progressive and
+  cancellable.
+- Memory: PCM stays in WASM memory as `f32`. MVP target is files up to about 1 h mono /
+  30 min stereo at 48 kHz. Warn the user before importing anything much larger.
+
+## Rules for Claude
+
+- **Keep the WASM boundary coarse.** Never call across JS↔WASM per sample. Pass buffers
+  through `w_alloc`, and use transferables between threads.
+- `lib.rs` holds only `w_*` wrappers. Logic lives in plain Rust modules that can be
+  tested with `cargo test`.
+- No `unwrap()`/`expect()` on paths reachable from JS (sorting floats: `partial_cmp(..).unwrap_or(Equal)`).
+  Errors are returned as codes, with
+  the message available from `w_last_error()`, and shown as a toast.
+- **Every DSP/analysis function gets unit tests** on known signals (silence, impulse,
+  sine of known frequency/amplitude, DC). Pitch detection has a stated tolerance. Check
+  for no NaN/Inf and for deterministic output.
+- Analysis tests on known signals. Each test states its tolerance.
+  - A sine lands on the right FFT bin with the expected amplitude for each window.
+  - Parseval holds.
+  - STFT + overlap-add resynthesis is identity under COLA.
+  - A linear chirp appears as a straight line in the spectrogram.
+  - The CWT of a sine peaks at the matching scale.
+  - CQT bins line up with equal-tempered notes.
+- Any new ABI function is exercised in `web/test_wasm.mjs`.
+- No new dependency (crate or npm) without saying why and what it adds to the bundle.
+- Never block the main thread. Show progress for anything over about 100 ms.
+- Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`).
+- Each file starts with a 2–3 line comment saying what it does and how it fits.
+- Check browser support for APIs (WebCodecs, AudioWorklet…) on MDN/caniuse, and
+  feature-detect at runtime.
+- Small steps. `just check` must pass before handing back.
+
+## Status
+
+- [x] Engine: timeline, undo/redo, peaks, WAV in/out, resampling, catalog of 8 effects,
+  recipe, Ogg Opus muxer (26 Rust tests)
+- [x] Analysis: the a_* ABI over tfr, Welch spectrum (2 Rust tests)
+- [x] Web: the sounds on the left (open sounds, synthetic data made by code), the effects on the right (a stack, each
+  editable after the fact and on / off), representations as tabs under the waveform, record, play,
+  export WAV / Opus / recipe, themes, shortcuts
+- [x] Sounds from a formula: signal(t) in JavaScript, run apart in a worker, made again on Apply, the synthetic data to start from, shared by a link
+- [ ] Recipe replay on other files (batch)
+- [x] tfr library: STFT, reassignment (classical, Levenberg-Marquardt), synchrosqueezing,
+  tiles, test signals, Rényi entropy (28 tests + doctest); wired into the viewer
+- [x] CWT (Morlet), synchrosqueezed CWT, pseudo and smoothed pseudo Wigner-Ville, cost model
+  with per-method calibration and a budget in the viewer
+- [x] EMD, EEMD, CEEMDAN + Hilbert-Huang spectrum: the modes' lanes, the HHT as a method, the
+  Empirical modes effect; validated against PyEMD to 1e-15
+- [ ] CQT, other Cohen kernels, zeros
+- [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
+- [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr
+- [ ] Silence removal (VAD), F0 detection (YIN / pYIN)
+- [ ] Spectral editing (select a time-frequency box, attenuate)
+- [ ] libopus fallback, OPFS paging for very long files, touch gestures
+
+## Git conventions
+
+- Everything in English: code, comments, docs, commits.
+- Conventional Commits (`feat(engine): add peak pyramid`, `fix(ui): …`), one logical
+  change per commit, and the message says why.

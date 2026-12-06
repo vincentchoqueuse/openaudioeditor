@@ -1,0 +1,27 @@
+# ci.yml — on every push and pull request: format, lints, Rust tests, both engines in wasm, the Node smoke test of
+# the real wasm, and the web build.
+name: ci
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release --target wasm32-unknown-unknown
+      - run: node web/test_wasm.mjs
+      - run: node web/test_generator.mjs
+      - run: node web/test_units.mjs
+      - run: node web/test_markers.mjs
+      - run: node web/test_codeplan.mjs
+      - run: npm --prefix web/ui install && npm --prefix web/ui run build

@@ -1,0 +1,48 @@
+# pages.yml — publishes the editor (web/ui with editor.wasm and analysis.wasm) on GitHub Pages at every push to
+# main, after the smoke test of the real wasm.
+# One-time setup on GitHub: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engines in WebAssembly
+        run: cargo build --release --target wasm32-unknown-unknown
+      - name: The wasm works under Node
+        run: node web/test_wasm.mjs
+      - name: Site
+        run: npm --prefix web/ui install && npm --prefix web/ui run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/ui/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
