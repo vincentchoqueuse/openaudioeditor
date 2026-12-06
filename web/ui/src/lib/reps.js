@@ -10,7 +10,7 @@ import { SCALES } from './freqscale.js';
 // emd: 0 EMD, 1 EEMD, 2 CEEMDAN; sift: 0 Rilling's criterion, 1 fixed (siftK siftings), 2 S-number (siftK)
 export const EMD_DEFAULTS = Object.freeze({ emd: 0, sift: 1, siftK: 10, trials: 20, noise: 0.2, maxModes: 0 });
 export const EMD_BUDGET = 2500;
-export const TF_DEFAULTS = Object.freeze({ win: 2048, scale: 1, floorDb: -100, topDb: -10, window: 0, cmap: 'magma', method: 0,
+export const TF_DEFAULTS = Object.freeze({ win: 2048, scale: 1, floorDb: -100, topDb: -10, window: 0, cmap: 'theme', method: 0,
   omega0: 6, wavelet: 0, wparams: {}, sigma: 1, smooth: 256, budget: 350, chan: -1, subM: 32, order: 'mdl', sines: 4, pitchMin: PITCH_DEFAULT.min, pitchMax: PITCH_DEFAULT.max, pitchFrame: 2048,
   notes: true, ...EMD_DEFAULTS });
 export const MODES_DEFAULTS = Object.freeze({ ...EMD_DEFAULTS, budget: EMD_BUDGET, chan: -1 });
@@ -60,6 +60,16 @@ export function emdSummary(r) {
 }
 
 export const defaultReps = () => [newRep(0), newRep('spectrum')];
+// a remembered list as this version reads it (rev: the version that wrote it, 1 when it said none): the
+// Levenberg-Marquardt reassignment, no longer offered, as the classical one; magma, the default map of before
+// (kept with every view, so not known from a choice), as the theme's; the kinds since removed dropped
+export const VIEWS_REV = 2;
+export function readReps(list, rev = 1) {
+  if (!Array.isArray(list)) return null;
+  return list.map((r) => (r?.kind === 'tf' && r.method === 2 ? { ...r, method: 1 } : r))
+    .map((r) => (rev < 2 && r?.kind === 'tf' && r.cmap === 'magma' ? { ...r, cmap: 'theme' } : r))
+    .filter(knownRep);
+}
 // the kinds still offered (a remembered list may hold one since removed: the levels; the subspace methods as
 // time-frequency views, now the spectrum's lines)
 export const knownRep = (r) => r && ((r.kind === 'tf' && r.method in METHODS) || ['modes', 'spectrum', 'cepstrum'].includes(r.kind));

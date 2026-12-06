@@ -6,7 +6,8 @@
   import { session as s } from './session.svelte.js';
   import Seg from './Seg.svelte';
   import { SCALES } from './freqscale.js';
-  import { COLORMAPS, gradient } from './colormap.js';
+  import { COLORMAPS, gradient, shownMap } from './colormap.js';
+  import { theme } from './theme.svelte.js';
   import { CHANNELS } from './reps.js';
   import EmdSettings from './EmdSettings.svelte';
   import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, nearestNote, isPitch } from './methods.js';
@@ -185,8 +186,8 @@
   <div class="param">
     <span class="label">Colormap</span>
     <div class="cell maps" role="radiogroup" aria-label="Colormap">
-      {#each COLORMAPS as c (c)}
-        <button class="map" class:on={sp.cmap === c} role="radio" aria-checked={sp.cmap === c} title={c} aria-label={c} style="background:{gradient(c)}" onclick={() => (sp.cmap = c)}></button>
+      {#each COLORMAPS as c (c.id)}
+        <button class="map" class:on={sp.cmap === c.id} role="radio" aria-checked={sp.cmap === c.id} title={c.label} aria-label={c.label} style="background:{(theme.rev, gradient(shownMap(c.id)))}" onclick={() => (sp.cmap = c.id)}></button>
       {/each}
     </div>
   </div>

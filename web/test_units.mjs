@@ -159,4 +159,27 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.deepEqual(spectrumScopes(null, SPECTRUM_DEFAULTS), []);
 }
 
-console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum; scopes');
+// the colormaps (colormap.js): a view is drawn in the theme's colours at first — one hue per theme, each map's
+// lightness rising from its first colour to its last; a remembered list of before (magma kept with every view) is
+// read as the theme's, once
+{
+  const { COLORMAPS, themeMap, shownMap, lut, ANCHOR_LIST } = await import('./ui/src/lib/colormap.js');
+  const { TF_DEFAULTS, readReps, VIEWS_REV } = await import('./ui/src/lib/reps.js');
+  assert.equal(TF_DEFAULTS.cmap, 'theme');
+  assert.equal(COLORMAPS[0].id, 'theme');
+  assert.deepEqual([undefined, 'light', 'dark', 'hud', 'amber', 'green', 'mono'].map(themeMap), ['azure', 'azure', 'azure', 'ice', 'amber', 'phosphor', 'grey']);
+  assert.equal(shownMap('theme'), 'azure'); // no page here: as the system
+  assert.equal(shownMap('magma'), 'magma');
+  const luma = (h) => 0.2126 * parseInt(h.slice(1, 3), 16) + 0.7152 * parseInt(h.slice(3, 5), 16) + 0.0722 * parseInt(h.slice(5, 7), 16);
+  for (const m of ['azure', 'ice', 'amber', 'phosphor', 'grey', 'magma', 'viridis']) {
+    const l = ANCHOR_LIST(m).map(luma);
+    assert.ok(l.every((v, i) => i === 0 || v > l[i - 1]), `${m}: lightness not rising`);
+    assert.equal(lut(m).length, 256);
+  }
+  const old = [{ id: 'a', kind: 'tf', method: 0, cmap: 'magma' }, { id: 'b', kind: 'tf', method: 2, cmap: 'viridis' }, { id: 'c', kind: 'levels' }, { id: 'd', kind: 'spectrum' }];
+  assert.deepEqual(readReps(old, 1).map((r) => [r.kind, r.method, r.cmap]), [['tf', 0, 'theme'], ['tf', 1, 'viridis'], ['spectrum', undefined, undefined]]);
+  assert.equal(readReps(old, VIEWS_REV)[0].cmap, 'magma'); // chosen since: kept
+  assert.equal(readReps(null), null);
+}
+
+console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum; scopes; colormaps');

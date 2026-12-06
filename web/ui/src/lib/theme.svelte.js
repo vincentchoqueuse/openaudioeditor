@@ -2,8 +2,8 @@
 // "auto" follows the system, "light" and "dark" force it; then four instrument panels of science-fiction films,
 // which share their decoration (thin square lines, corner brackets, a grid, a glow: `data-hud` in app.css) and
 // differ by their colours: HUD (cyan), Nostromo (amber, Alien's terminals), Phosphor (green, an old monitor) and
-// Mono (black and white). The data-theme attribute app.css reads; each panel's spectrogram map (colormap.js
-// shownMap). The choice stays in this browser and applies from the first screen; `rev` moves with it, for the
+// Mono (black and white). The data-theme attribute app.css reads; each theme's spectrogram map (colormap.js
+// themeMap). The choice stays in this browser and applies from the first screen; `rev` moves with it, for the
 // canvases to draw again in the new colours.
 const KEY = 'oaeditor.theme';
 

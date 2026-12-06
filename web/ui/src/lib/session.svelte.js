@@ -8,7 +8,7 @@ import { theme } from './theme.svelte.js';
 import { Engine } from './engine.js';
 import { remembered, remember } from './prefs.js';
 import { download } from './download.js';
-import { newRep, defaultReps, defaultsOf, knownRep, repName, repSummary, spectrumScopes } from './reps.js';
+import { newRep, defaultReps, defaultsOf, readReps, VIEWS_REV, repName, repSummary, spectrumScopes } from './reps.js';
 import { figure } from './figure.js';
 import { planCode, effectValues } from './codeplan.js';
 import { isData, parseData, channelsOf } from './dataimport.js';
@@ -56,7 +56,7 @@ class Session {
   // panel, and what each time-frequency one cost last
   // (stored under a new name since the views on offer changed: everyone starts again from the defaults)
   // (a view of the Levenberg-Marquardt reassignment, no longer offered, comes back as the classical one)
-  reps = $state(remembered('oaeditor.views', null)?.map((r) => (r?.kind === 'tf' && r.method === 2 ? { ...r, method: 1 } : r)).filter(knownRep) ?? defaultReps());
+  reps = $state(readReps(remembered('oaeditor.views', null), remembered('oaeditor.views.rev', 1)) ?? defaultReps());
   repOpen = $state(null); // folded open in the inspector
   repActive = $state(remembered('oaeditor.repActive', null)); // the tab shown in the middle
   repStatus = $state({});
@@ -96,7 +96,7 @@ class Session {
       $effect(() => remember('oaeditor.volume', this.volume));
       $effect(() => { if (theme.rev) untrack(() => this.version++); }); // a new theme: the canvases draw again
       $effect(() => remember('oaeditor.unit', this.unit));
-      $effect(() => remember('oaeditor.views', $state.snapshot(this.reps)));
+      $effect(() => { remember('oaeditor.views', $state.snapshot(this.reps)); remember('oaeditor.views.rev', VIEWS_REV); });
       $effect(() => remember('oaeditor.repActive', this.repActive));
       $effect(() => remember('oaeditor.loop', this.loop));
       $effect(() => remember('oaeditor.recordSource', this.recordSource));

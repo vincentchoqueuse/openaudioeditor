@@ -411,8 +411,8 @@ just check      # everything that must pass before handing back:
   Bump, Paul, Mexican hat, `methods.js WAVELETS` — and its one setting: ω0, P², σ, the order; their
   defaults are the engine's, checked by test_units), the window / frame / lag window
   (length and shape; Hamming only where nothing is reassigned; the CWT shows its lowest
-  frequency instead, from the engine: `a_wavelet_reach`, returned with each tile as `lowHz`), the display (axis linear / log / mel, floor and top in dB, colormap
-  magma / viridis / grey: perceptually uniform, never a rainbow) and the computation budget with
+  frequency instead, from the engine: `a_wavelet_reach`, returned with each tile as `lowHz`), the display (axis linear / log / mel, floor and top in dB, colormap:
+  **Theme** at first — the interface's colours, one hue with its lightness rising: azure for the light and dark themes —, magma, viridis or grey; never a rainbow) and the computation budget with
   what it cost last (shown in its card's head too). Kept in `localStorage`, Reset brings back the defaults.
 - **The side panel docks** on the right of a window wider than 1100 px (the view shrinks beside
   it, so a live change or a redrawn analysis stays visible); narrower, it floats over the view.
@@ -793,8 +793,8 @@ key, a gear — never on screen by default.
     science-fiction films — HUD (cyan), Nostromo (amber), Phosphor (green), Mono (black and white, red
     kept for alarms). `data-theme` on `<html>` sets the tokens; `data-hud` the panels' shared
     decoration: radius 2 px, a grid behind the middle, faint scan lines, corner brackets on the
-    cards, tracked capitals for headings, a glow on what draws data. Each panel draws magma in its
-    own hue (`colormap.js` `shownMap`: ice, amber, phosphor, grey). No motion. A theme change bumps
+    cards, tracked capitals for headings, a glow on what draws data. Each theme has its map, the views' default
+    (`colormap.js` `themeMap`: azure for light and dark; ice, amber, phosphor, grey for the panels). No motion. A theme change bumps
     `theme.rev`: `draw.js` `prepare` reads it, so every canvas draws again, and the session's version.
 - **One accent color**; `--accent-soft` = 16 % of the accent. Text on the accent is dark
   or white depending on its luminance.
