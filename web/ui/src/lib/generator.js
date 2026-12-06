@@ -309,6 +309,23 @@ function signal(t) {
 `,
   },
   {
+    name: 'Modulated tone',
+    desc: 'One tone whose amplitude (3 Hz) and frequency (1500 ± 400 Hz, 2 Hz) both move: the two laws the Instantaneous view reads',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+// One component, a(t)·cos φ(t), to demodulate: View → + → Instantaneous draws the two laws below
+const duration = 3;
+
+const amplitude = (t) => 0.5 * (1 + 0.6 * cos(TAU * 3 * t));    // 0.2 to 0.8, 3 times a second
+const frequency = (t) => 1500 + 400 * sin(TAU * 2 * t);          // Hz: 1100 to 1900, twice a second
+
+function signal(t) {
+  const phase = TAU * 1500 * t - (400 / 2) * cos(TAU * 2 * t);   // its slope / 2π is frequency(t)
+  return amplitude(t) * cos(phase) * fade(t, duration, 0.02);
+}
+`,
+  },
+  {
     name: 'Tone in noise',
     desc: 'A 440 Hz tone in white noise at a chosen SNR: try −10 dB, hidden by ear, seen by the lines',
     seconds: 3, rate: 44100, channels: 1,

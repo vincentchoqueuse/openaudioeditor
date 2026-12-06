@@ -568,7 +568,8 @@ key, a gear — never on screen by default.
     desc, what it makes, code), made in the page by the generator worker (deterministic): test
     signal, linear and exponential chirps, Gaussian atoms, two close tones, impulses, synthetic
     vowels, birdsong, noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo,
-    48 kHz), ping-pong (stereo), AM and FM (stereo), a tone in noise, a plucked string. A click
+    48 kHz), ping-pong (stereo), AM and FM (stereo), a modulated tone (one component, its amplitude and
+    frequency laws written in the code: what the Instantaneous view reads), a tone in noise, a plucked string. A click
     opens one (`session.openExample`; it moves to Open, its code in the Source tab: changed and
     applied, it is no longer the one of the list). The same list is the palette's "Synthetic data: …".
 - **Stereo**: the waveform has a lane per channel; each time-frequency representation and the

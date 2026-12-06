@@ -1,7 +1,7 @@
 // test_generator.mjs — sounds from a formula (ui/public/generator-worker.js, ui/src/lib/generator.js) under Node:
 // every one of the synthetic data runs, in range, as long as said and the same twice, and keeps what it shows; the samples are the formula's; stereo; the errors
 // say what and on which line; the duration, rate and length limits; the formula carried by a link comes back
-// whole. Run: node web/test_generator.mjs
+// whole; the modulated tone demodulated (analysis.wasm) gives back its two laws. Run: node web/test_generator.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -87,6 +87,22 @@ for (const f of FORMULAS) {
   const x = of('Crossing chirps (stereo)'), n = x.chans[0].length;
   for (const k of [1000, 50000, 100000]) assert.ok(Math.abs(Math.abs(x.chans[0][k]) - Math.abs(x.chans[1][n - k])) < 2e-3);
 }
+// the modulated tone is what its code says: demodulated (a_inst, by the analytic signal and by the Teager-Kaiser
+// operator, whole and through a band around it), its amplitude is 0.5·(1 + 0.6 cos 2π·3t) within 0.005 (a column
+// keeps its largest value) and its frequency 1500 + 400 sin 2π·2t Hz within 0.5 Hz, away from the ends
+{
+  const { instantiate, Analysis } = await import('./ui/public/wasm-api.js');
+  const A = new Analysis(await instantiate(readFileSync(resolve(here, '../target/wasm32-unknown-unknown/release/analysis.wasm'))));
+  const r = run(FORMULAS.find((f) => f.name === 'Modulated tone').code), x = r.chans[0], n = x.length, bins = 3000;
+  for (const [method, lo, hi] of [[0, 0, 0.5], [1, 0, 0.5], [0, 500 / r.rate, 3000 / r.rate], [1, 500 / r.rate, 3000 / r.rate]]) {
+    const { v } = A.inst(x, { method, lo, hi, bins });
+    for (let j = 100; j < bins - 100; j++) {
+      const t = ((j + 0.5) * n) / bins / r.rate, what = `method ${method}, band ${lo}–${hi}, t = ${t.toFixed(3)} s`;
+      assert.ok(Math.abs(v[4 * j + 2] - 0.5 * (1 + 0.6 * Math.cos(2 * Math.PI * 3 * t))) < 0.005, `amplitude, ${what}`);
+      assert.ok(Math.abs(v[4 * j + 3] * r.rate - (1500 + 400 * Math.sin(2 * Math.PI * 2 * t))) < 0.5, `frequency, ${what}`);
+    }
+  }
+}
 // a state kept between calls (the first call is sample 0, once)
 {
   const r = run('const duration = 0.01, rate = 8000;\nlet k = 0;\nfunction signal(t) { return k++ / 1000; }');
@@ -119,4 +135,4 @@ for (const f of FORMULAS) {
 assert.equal(await formulaFromLink('#f=not-a-formula'), null);
 assert.equal(await formulaFromLink(''), null);
 
-console.log(`generator ok: ${FORMULAS.length} formulas, helpers, errors, links`);
+console.log(`generator ok: ${FORMULAS.length} formulas, helpers, errors, links, the modulated tone demodulated`);
