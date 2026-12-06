@@ -1,7 +1,7 @@
 <!-- FormulaPanel.svelte — in the Source tab, for a sound made from a formula (generator.js): the JavaScript
      of signal(t), in a code editor (CodeEditor, lazy-loaded). As in an editor, typing changes nothing until
      **Apply** (Cmd/Ctrl+Enter or +S): a dot says the code is modified, Revert brings back the code the sound was made
-     from. Above: the formulas to start from (one replaces the code, to apply; Undo of the editor brings yours back),
+     from. Above: **Examples**, the synthetic data's code (one replaces the code, to apply; Undo of the editor brings yours back),
      Copy link (the page opens on this code). Under: what the run made (length, rate, channels, the time it took; a
      warning when it peaks above 1), or what is wrong, the line marked in the editor. -->
 <script>
@@ -15,7 +15,7 @@
   let text = $state(s.formula?.code ?? '');
   // a formula picked, or another sound's: the editor's text follows
   $effect(() => { if (g && g.code !== text) text = g.code; });
-  // a formula to start from: its code in the editor, to apply (the sound then takes its name, while it bears a
+  // an example picked: its code in the editor, to apply (the sound then takes its name, while it bears a
   // formula's name)
   function startFrom(x) {
     s.formula.name = x.name;
@@ -23,14 +23,14 @@
     s.editFormula(x.code);
   }
   const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
-  const starts = FORMULAS.map((x) => ({ label: x.name, run: () => startFrom(x) }));
+  const starts = [{ heading: 'Replace the code with' }, ...FORMULAS.map((x) => ({ label: x.name, title: x.desc, run: () => startFrom(x) }))];
   const err = $derived(g?.error ? { line: g.line, message: g.error } : null);
 </script>
 
 {#if g}
   <section class="fp">
     <div class="bar">
-      <Menu label="Start from" items={starts} title="Replace the code by one of the synthetic data, to start from it (the editor's undo brings yours back)" />
+      <Menu label="Examples" items={starts} title="Replace this code with the code of one of the synthetic data: nothing changes until Apply, and the editor's undo brings yours back" />
       <span class="grow"></span>
       <button class="ibtn" onclick={s.copyFormulaLink} title="Copy a link that opens this code"><Icon name="link" size={14} /></button>
       {#if s.formulaDirty}

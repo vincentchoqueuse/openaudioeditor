@@ -576,7 +576,7 @@ class Session {
     g.line = 0;
     g.applied = code;
     if (g.target != null) this.#drafts.delete(g.target);
-    // a formula started from (Start from) names the sound, when its name is still a formula's
+    // an example picked (the Code panel's Examples) names the sound, when its name is still a formula's
     const named = g.rename, mine = this.files.find((f) => f.pid === g.target);
     if (named && mine && FORMULAS.some((t) => mine.name === t.name || mine.name.startsWith(`${t.name} `))) mine.name = named;
     g.rename = null;

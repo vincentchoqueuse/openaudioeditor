@@ -48,7 +48,7 @@
 
   {#if f.gen != null}
     <section class="is fml">
-      <header class="is-head"><span class="grow hd"><Icon name="code" size={14} />Code</span></header>
+      <header class="is-head"><span class="grow hd"><Icon name="code" size={14} />Code<span class="lang mono" title="JavaScript: signal(t, n) is called once per sample (t in seconds, n its index) and returns a number, or an array for several channels">JavaScript</span></span></header>
       <FormulaPanel />
     </section>
   {/if}
@@ -68,5 +68,6 @@
   .rs .select { flex: 1; min-width: 0; }
   /* the formula fills the rest of the tab */
   .hd { display: inline-flex; align-items: center; gap: 6px; }
+  .lang { margin-left: 4px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 10.5px; font-weight: 400; color: var(--muted); cursor: help; }
   .fml { flex: 1; min-height: 0; display: flex; flex-direction: column; border-bottom: 0; padding-bottom: 0; }
 </style>
