@@ -2,7 +2,7 @@
 // cursor), playback and recording, edits and effects (through the catalog read from the engine), the processing
 // stack (every operation, effects changed live in the side panel after the fact), the synthetic data, exports (WAV, Opus, recipe JSON) and the small things around them (meter, volume, toast).
 // Components read it and call it; nothing else holds state.
-import { generate, DEFAULT_FORMULA, FORMULAS, formulaLink } from './generator.js';
+import { generate, DEFAULT_FORMULA, formulaLink } from './generator.js';
 import { untrack } from 'svelte';
 import { theme } from './theme.svelte.js';
 import { Engine } from './engine.js';
@@ -577,10 +577,6 @@ class Session {
     g.line = 0;
     g.applied = code;
     if (g.target != null) this.#drafts.delete(g.target);
-    // an example picked (the Code panel's Examples) names the sound, when its name is still a formula's
-    const named = g.rename, mine = this.files.find((f) => f.pid === g.target);
-    if (named && mine && FORMULAS.some((t) => mine.name === t.name || mine.name.startsWith(`${t.name} `))) mine.name = named;
-    g.rename = null;
     const secs = r.chans[0].length / r.rate;
     g.note = `${secs < 10 ? +secs.toFixed(3) : secs.toFixed(1)} s · ${r.rate / 1000} kHz · ${r.chans.length === 1 ? 'mono' : r.chans.length === 2 ? 'stereo' : `${r.chans.length} channels`} · ${Math.max(1, Math.round(r.ms))} ms`
       + (r.peak > 1 ? ` · peaks at ${r.peak.toFixed(2)} (+${(20 * Math.log10(r.peak)).toFixed(1)} dB): it clips when exported` : '');

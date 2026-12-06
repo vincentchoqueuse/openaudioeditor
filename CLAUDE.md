@@ -558,8 +558,7 @@ key, a gear — never on screen by default.
     vowels, birdsong, noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo,
     48 kHz), ping-pong (stereo), AM and FM (stereo), a tone in noise, a plucked string. A click
     opens one (`session.openExample`; it moves to Open, its code in the Source tab: changed and
-    applied, it is no longer the one of the list). The same list is the Code panel's
-    **Examples** and the palette's "Synthetic data: …".
+    applied, it is no longer the one of the list). The same list is the palette's "Synthetic data: …".
 - **Stereo**: the waveform has a lane per channel; each time-frequency representation and the
   spectrum analyse one signal, chosen by **Channel**: Mix (the mean), Left, Right, or Side
   (half the difference: what is not in the centre). Shown for a sound of two channels or more
@@ -772,13 +771,12 @@ key, a gear — never on screen by default.
   once. Up to 24 M samples (frames × channels). The editor (CodeEditor, `lang="js"`: JavaScript's
   colors, lines wrapped) changes nothing while you type, as in an editor: a dot says the code is
   modified, **Apply** (Cmd/Ctrl+Enter or +S) makes the sound again, Revert brings back the code it
-  was made from; a change not applied is kept per sound while another is shown (an example picked fills
-  the editor, to apply). The waveform, the views and playback follow an Apply. A syntax error is underlined from the
+  was made from; a change not applied is kept per sound while another is shown. The waveform, the views and playback follow an Apply. A syntax error is underlined from the
   parse, a run's error marked on its line (from the stack) and said under the editor; a peak
   above 1 is said too (it clips when exported). Made again, the sound keeps its effects
   (applied again in order, their ranges scaled to a new rate, clamped to the new length); its
   edits (cut, paste…), which held the old audio, are dropped and said so; the undo history
-  starts again. The panel's heading says the language (a **JavaScript** tag, its tooltip the contract of `signal`). **Examples**: the synthetic data (the sidebar's list), under "Replace the code with", each one's line as its tooltip. **Copy link**: the page's address with the
+  starts again. The panel's heading says the language (a **JavaScript** tag, its tooltip the contract of `signal`). The code to start from is the sidebar's: each of the synthetic data opens as a sound with its code (no list in the panel). **Copy link**: the page's address with the
   formula in it (`#f=`, deflate-raw, base64url); the page opens on it (named Shared formula).
   The project's JSON (Code view) carries the formula, and applying a changed one makes the
   sound again.
