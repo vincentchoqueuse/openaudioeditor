@@ -430,14 +430,14 @@ just check      # everything that must pass before handing back:
   the spectrum (their shared settings: `FramesSettings`), a quefrency axis in ms **up to** 10–100 ms; the
   part below 1 ms (the envelope) greyed and left out of the vertical scale; the strongest peak between 1 and
   20 ms named: its period and F0 = 1/q with its note. Checked against a direct sum (test_units).
-- **Time-frequency roadmap** (the differentiator, possibly with the TFTB authors): done —
+- **Time-frequency roadmap** (the differentiator): done —
   reassigned spectrogram, synchrosqueezing (STFT), the CWT and its
   SST with five wavelets, the Cohen class (PWV, SPWV, Choi-Williams, Born-Jordan), the cepstrum; next —
   second-order SST, constant-Q, reassigned Cohen-class distributions, spectrogram zeros, ridges and
   the extraction of a component; a side-by-side
   comparison of two representations on the same time axis. Each validated numerically against reference
   outputs (TFTB / ASTRES on their demo signals). The TFTB is GPL: implement from the
-  papers, never translate its code unless its authors relicense it.
+  papers, never translate its code.
 
 ### Export
 
