@@ -287,7 +287,10 @@ pub struct Line {
 }
 
 /// The amplitudes and phases of the lines (ω, α) in x, by least squares on e^{−αn}cos(ωn) and e^{−αn}sin(ωn).
-/// Lines too close to be told apart on this segment get no amplitude (0).
+/// Lines too close to be told apart on this segment get no amplitude (0). A growing line (α < 0) is fitted on
+/// its envelope taken at the segment's end, e^{−α(n − N + 1)}, so that it stays within 1 (a model of too high an
+/// order finds such lines, and e^{−αn} would overflow and hide every other column); its amplitude is brought
+/// back to the first sample afterwards.
 pub fn amplitudes(x: &[f64], lines: &[(f64, f64)]) -> Vec<Line> {
     let (n, p) = (x.len(), lines.len());
     let none = || {
@@ -305,10 +308,15 @@ pub fn amplitudes(x: &[f64], lines: &[(f64, f64)]) -> Vec<Line> {
         return none();
     }
     let cols = 2 * p;
+    // the envelope's exponent at the end of the segment, when it grows: taken out of the column
+    let shift: Vec<f64> = lines
+        .iter()
+        .map(|&(_, al)| (-al * (n - 1) as f64).max(0.0))
+        .collect();
     let mut a = vec![0.0; n * cols];
     for t in 0..n {
         for (k, &(w, al)) in lines.iter().enumerate() {
-            let e = (-al * t as f64).exp();
+            let e = (-al * t as f64 - shift[k]).exp();
             a[t * cols + 2 * k] = e * (w * t as f64).cos();
             a[t * cols + 2 * k + 1] = e * (w * t as f64).sin();
         }
@@ -320,7 +328,7 @@ pub fn amplitudes(x: &[f64], lines: &[(f64, f64)]) -> Vec<Line> {
             .map(|(k, &(omega, damping))| Line {
                 omega,
                 damping,
-                amplitude: c[2 * k].hypot(c[2 * k + 1]),
+                amplitude: c[2 * k].hypot(c[2 * k + 1]) * (-shift[k]).exp(),
                 phase: (-c[2 * k + 1]).atan2(c[2 * k]),
             })
             .collect(),
@@ -429,6 +437,32 @@ mod tests {
             (a[1].amplitude - 1.0).abs() < 1e-3 && (a[0].phase - 1.0).abs() < 1e-3,
             "{a:?}"
         );
+    }
+
+    #[test]
+    fn a_growing_line_does_not_hide_the_others() {
+        // what too high an order gives on a sound with no noise: the true lines, and lines of any damping. The
+        // growing one's envelope reaches e^{720} over the segment; the true amplitudes still come out to 1e-9,
+        // and a growing line the sound does not hold gets none (below 1e-12)
+        let n = 16384;
+        let x = tones(
+            n,
+            &[(0.1425, 0.0, 0.25, 0.3), (0.1453, 0.0, 0.25, 1.0)],
+            0.0,
+        );
+        let lines = [
+            (0.1425, 0.0),
+            (0.1453, 0.0),
+            (1.2, 6.3e-4),
+            (1.9, -2.8e-3),
+            (2.25, -4.4e-2),
+        ];
+        let a = amplitudes(&x, &lines);
+        assert!(a.iter().all(|l| l.amplitude.is_finite()), "{a:?}");
+        assert!((a[0].amplitude - 0.25).abs() < 1e-9, "{a:?}");
+        assert!((a[1].amplitude - 0.25).abs() < 1e-9, "{a:?}");
+        assert!((a[0].phase - 0.3).abs() < 1e-9 && (a[1].phase - 1.0).abs() < 1e-9);
+        assert!(a[3].amplitude < 1e-12 && a[4].amplitude < 1e-12, "{a:?}");
     }
 
     #[test]
