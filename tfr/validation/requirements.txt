@@ -1,0 +1,10 @@
+# Python references for validate.py (versions used for REPORT.md)
+numpy>=2.0
+scipy>=1.13
+librosa>=0.10
+ssqueezepy>=0.6
+PyWavelets>=1.6
+tftb>=0.1
+matplotlib>=3.8
+EMD-signal>=1.10   # PyEMD
+spectrum>=0.9   # MUSIC reference (subspace)

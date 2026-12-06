@@ -1,0 +1,13 @@
+[package]
+name = "tfr"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/vincentchoqueuse/openaudioeditor"
+description = "Time-frequency representations in pure Rust: spectrogram, classical and Levenberg-Marquardt reassignment, synchrosqueezing, Morlet CWT, (smoothed) pseudo Wigner-Ville, with a cost pre-diagnosis; no dependency, for native and WebAssembly"
+keywords = ["time-frequency", "spectrogram", "reassignment", "synchrosqueezing", "wigner-ville"]
+categories = ["science", "mathematics", "multimedia::audio"]
+
+[dependencies]
