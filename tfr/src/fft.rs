@@ -156,8 +156,8 @@ impl Fft {
         let n = self.n;
         let bits = n.trailing_zeros();
         if bits < 12 {
-            for i in 0..n {
-                let j = self.rev[i] as usize;
+            for (i, &j) in self.rev.iter().enumerate() {
+                let j = j as usize;
                 if j > i {
                     x.swap(i, j);
                 }
