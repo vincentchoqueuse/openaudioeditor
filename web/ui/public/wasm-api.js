@@ -29,7 +29,7 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 4, A_ABI = 3;
+const W_ABI = 4, A_ABI = 4;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
@@ -241,6 +241,22 @@ export class Analysis {
         this.a.a_free(op, rows * 8);
       }
     });
+  }
+
+  // the instantaneous amplitude and frequency of x (one component: `lo`–`hi`, cycles / sample, picks it; 0–0.5: all
+  // of x), from sample `off` for `len` samples on `bins` columns: { v: Float32Array(bins × 4) [signal min, signal
+  // max, amplitude max, frequency in cycles / sample or NaN], peak }. method: 0 the analytic signal (Hilbert),
+  // 1 the Teager-Kaiser operator (DESA-1)
+  inst(x, { method = 0, lo = 0, hi = 0.5, off = 0, len = x.length, bins = 512 } = {}) {
+    const inBytes = Math.max(4, x.byteLength);
+    const ip = this.a.a_alloc(inBytes), op = this.a.a_alloc(bins * 16), pp = this.a.a_alloc(4);
+    try {
+      new Float32Array(this.mem, ip, x.length).set(x);
+      if (this.a.a_inst(ip, x.length, method, lo, hi, off, len, bins, op, pp) < 0) throw new Error('nothing to demodulate');
+      return { v: new Float32Array(this.mem, op, bins * 4).slice(), peak: new Float32Array(this.mem, pp, 1)[0] };
+    } finally {
+      this.a.a_free(ip, inBytes); this.a.a_free(op, bins * 16); this.a.a_free(pp, 4);
+    }
   }
 
   // the Hilbert-Huang spectrum of the first `rows` modes (whose sample 0 is at `start`) on the grid of a tile

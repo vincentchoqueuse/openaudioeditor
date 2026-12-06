@@ -153,6 +153,22 @@ for (const o of [{ kind: 0 }, { kind: 2, trials: 4 }]) {
   const top = [...Array(cols).keys()].map((c) => { let best = height - 1; for (let y = 0; y < height; y++) if (hht[y * cols + c] > hht[best * cols + c]) best = y; return best; });
   if (o.kind === 0) assert.ok(top[1] > top[cols - 2] + 10, `HHT rows ${top}`); // (4 noisy trials blur CEEMDAN's)
 }
+// the instantaneous amplitude and frequency: a 1 kHz tone of amplitude 0.5 reads both in every column, by the
+// analytic signal and by the Teager-Kaiser operator; a band keeps the 100 Hz tone under the chirp (0.3)
+{
+  const tone = Float32Array.from({ length: 48000 }, (_, i) => 0.5 * Math.cos(2 * Math.PI * 1000 * i / 48000));
+  for (const method of [0, 1]) {
+    const r = an.inst(tone, { method, off: 4800, len: 38400, bins: 64 });
+    assert.ok(Math.abs(r.peak - 0.5) < 1e-3, `peak ${r.peak}`);
+    for (let j = 0; j < 64; j++) {
+      assert.ok(Math.abs(r.v[4 * j + 2] - 0.5) < 1e-3 && Math.abs(r.v[4 * j + 3] * 48000 - 1000) < 0.5, `method ${method}, column ${j}: ${r.v[4 * j + 2]}, ${r.v[4 * j + 3] * 48000} Hz`);
+    }
+    const low = an.inst(slow, { method, lo: 20 / 48000, hi: 300 / 48000, off: 4800, len: 38400, bins: 64 });
+    assert.ok(Math.abs(low.v[4 * 32 + 2] - 0.3) < 0.01 && Math.abs(low.v[4 * 32 + 3] * 48000 - 100) < 2, `the 100 Hz tone: ${low.v[4 * 32 + 2]}, ${low.v[4 * 32 + 3] * 48000} Hz`);
+  }
+  assert.throws(() => an.inst(new Float32Array(0)), /nothing to demodulate/);
+}
+
 const mp = ed.projectNew(48000, 1);
 ed.insert(mp, 0, ed.sourcePcm(48000, [slow]));
 const modesFx = cat.effects.find((e) => e.id === 'modes');

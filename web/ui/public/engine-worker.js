@@ -281,6 +281,30 @@ async function hhtTile(pid, a, b, cols, height, o, lut, budgetMs) {
   return { px: paint(levels, lut), lv: levels, cols, rows: height, ms, fullMs: ms, estMs: d.estMs, reduced: false };
 }
 
+// ---- instantaneous amplitude and frequency ----
+// One component of the visible range (a band of frequencies picks it), demodulated by the analytic signal or the
+// Teager-Kaiser operator: per column, the component's min and max, its amplitude and its frequency (Hz, NaN where
+// there is none). A tenth more on each side is analysed (the ends of an FFT are less sure). The work is one FFT
+// each way of the stretch (none for Teager-Kaiser on the whole band): past INST_MAX samples the view declines.
+const INST_MAX = 1 << 22;
+let instMsPerSample = 4e-5; // a first guess, timed on each run
+async function inst(pid, a, b, bins, o) {
+  const A = await analysis();
+  const { rate } = projects.get(pid);
+  const margin = Math.round((b - a) * 0.1), len = ed.len(pid);
+  const a0 = Math.max(0, a - margin), n = Math.min(len, b + margin) - a0;
+  const lo = Math.max(0, (o.lo ?? 0) / rate), hi = Math.min(0.5, (o.hi ?? rate / 2) / rate);
+  const estMs = n * instMsPerSample;
+  if (n > INST_MAX) return { tooHeavy: true, fullMs: estMs };
+  if (n < 8) return { v: new Float32Array(bins * 4).fill(NaN), bins, peak: 0, ms: 0 };
+  const t0 = performance.now();
+  const r = A.inst(ed.signal(pid, a0, n, o.chan ?? -1), { method: o.demod ?? 0, lo, hi: hi > lo ? hi : 0.5, off: a - a0, len: Math.min(b, a0 + n) - a, bins });
+  const ms = performance.now() - t0;
+  instMsPerSample = 0.5 * instMsPerSample + 0.5 * (ms / n);
+  for (let j = 0; j < bins; j++) r.v[4 * j + 3] *= rate; // cycles / sample → Hz
+  return { ...r, bins, ms };
+}
+
 // the subspace analysis of [a, b) (its central SUB_MAX samples at most: the model is of a steady sound): the MUSIC
 // pseudospectrum from 20 Hz, and the lines (Hz, dBFS, decay time) by root-MUSIC or ESPRIT
 const SUB_MAX = 16384;
@@ -346,6 +370,7 @@ const ops = {
   exportOpus,
   tile,
   modes,
+  inst,
   spectrum,
   cepstrum,
   subspace,

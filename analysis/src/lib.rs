@@ -1,9 +1,10 @@
 // lib.rs — the a_* C ABI of analysis.wasm: the time-frequency views of the editor, computed by the tfr library
 // (spectrogram, reassignment, synchrosqueezing of the STFT and of the CWT, scalogram, the Cohen class), their cost estimated beforehand (a_cost), the Welch spectrum, and the empirical
-// modes with their Hilbert-Huang spectrum (modes.rs). Lazy-loaded by the engine worker the first time a view needs
+// modes with their Hilbert-Huang spectrum (modes.rs), and the instantaneous amplitude and frequency (inst.rs). Lazy-loaded by the engine worker the first time a view needs
 // it; the worker copies in the audio windows cut by editor.wasm's w_columns and reads back levels. Negative return
 // = error.
 
+pub mod inst;
 pub mod modes;
 pub mod pitch;
 pub mod spectrum;
@@ -25,7 +26,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);
