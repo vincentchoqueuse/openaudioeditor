@@ -31,6 +31,7 @@ test: wasm
     cargo test
     node web/test_wasm.mjs
     node web/test_eq_curve.mjs
+    node web/test_dyn_curve.mjs
     node web/test_generator.mjs
     node web/test_units.mjs
     node web/test_markers.mjs

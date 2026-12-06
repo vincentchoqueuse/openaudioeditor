@@ -20,6 +20,8 @@ jobs:
       - run: cargo test
       - run: cargo build --release --target wasm32-unknown-unknown
       - run: node web/test_wasm.mjs
+      - run: node web/test_eq_curve.mjs
+      - run: node web/test_dyn_curve.mjs
       - run: node web/test_generator.mjs
       - run: node web/test_units.mjs
       - run: node web/test_markers.mjs

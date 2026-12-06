@@ -2,7 +2,8 @@
      the name; A), on the selection or else the whole sound; then the effects, one item per operation in the order it
      was made: folded, its kind, name and what it does in one row, its power switch (lit when on; always shown) and −
      (remove it) on hover. Unfolded, an effect shows the response of a filter drawn and dragged (FilterView: the
-     equalizer, the low and high cuts) or the designed filter's analysis and export (FilterDesign), its range (in /
+     equalizer, the low and high cuts), the level curve of the compressor and the limiter (DynamicsView), or the
+     designed filter's analysis and export (FilterDesign), its range (in /
      out typed, the selection, the whole sound) and its settings (Param rows from the catalog, those that matter with
      the others' values: the catalog's `when`), all live: the view and playback follow; undo takes back one effect's
      changes at a time. The crop, done first, is the first card (CropCard) of every sound from a file. -->
@@ -16,6 +17,8 @@
   import FilterDesign from './FilterDesign.svelte';
   import { shown } from './slider.js';
   import { HAS_CURVE } from './eqcurve.js';
+  import DynamicsView from './DynamicsView.svelte';
+  import { HAS_DYNAMICS } from './dyncurve.js';
   import Icon from './Icon.svelte';
   import { fmtTime, parseTime } from './timefmt.js';
   import { describe, where, summary } from './operations.js';
@@ -75,6 +78,9 @@
               {:else if HAS_CURVE.has(c.d.effect?.id)}
                 <FilterView id={c.d.effect.id} params={c.d.effect.params} rate={f.rate} on={!off}
                   {values}
+                  set={(id, v) => s.changeEffect(c.k, { param: id, value: v })} />
+              {:else if HAS_DYNAMICS.has(c.d.effect?.id)}
+                <DynamicsView id={c.d.effect.id} params={c.d.effect.params} on={!off} {values}
                   set={(id, v) => s.changeEffect(c.k, { param: id, value: v })} />
               {/if}
               <div class="irow">
