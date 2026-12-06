@@ -4,8 +4,9 @@
      settings) on a log frequency axis, read by hovering (every curve's level), with the strongest peaks of the
      first curve named in Hz and notes underneath (how its frames are laid is drawn in its settings). With lines on (opts.lines: root-MUSIC or ESPRIT), the
      subspace model of the selection's centre is drawn over it: the MUSIC pseudospectrum (dashed, its peak at the
-     strongest line's level), each line as a stem at its frequency and level, and the lines listed instead of the
-     peaks (with their decay time from ESPRIT's damping). -->
+     strongest line's level) and each line as a marker: a line down the plot at its frequency, a dot at its level.
+     Hovered, a line is read in the corner (frequency, note, level, the decay time from ESPRIT's damping); under the
+     plot, one line says what the model found, in place of the peaks. -->
 <script>
   import { session as s } from './session.svelte.js';
   import { noteName, fmtFreq } from './timefmt.js';
@@ -49,7 +50,7 @@
   const top = $derived(sub?.lines?.length ? Math.max(...sub.lines.map((l) => l.db)) : 0);
   // the lines worth reading: within 60 dB of the strongest (a model of noise finds lines in it too), 12 at most
   const shown = $derived(sub ? sub.lines.filter((l) => l.db > top - 60) : []);
-  const lineList = $derived([...shown].sort((a, b) => b.db - a.db).slice(0, 12).sort((a, b) => a.hz - b.hz));
+  const lineName = $derived(opts.lines === 'esprit' ? 'ESPRIT' : 'root-MUSIC');
   const fmtTau = (t) => (!Number.isFinite(t) ? '∞' : t >= 1 ? `${t.toFixed(2)} s` : `${(t * 1000).toFixed(t < 0.01 ? 1 : 0)} ms`);
 
 
@@ -163,12 +164,16 @@
         on ? g.lineTo(px, py) : (g.moveTo(px, py), (on = true));
       }
       g.stroke(); g.restore();
-      g.fillStyle = g.strokeStyle = col('--warn'); g.lineWidth = 1.5 * dpr;
+      // each line as a marker: a line down the plot at its frequency, a dot at its level; the one hovered stands out
+      g.fillStyle = g.strokeStyle = col('--warn');
       for (const l of shown) {
         if (l.hz < FMIN || l.hz > fmax) continue;
-        const px = xOf(l.hz, fmax) * W, py = Math.max(0, Math.min(Hh - B, y(D(l.db))));
-        g.beginPath(); g.moveTo(px, Hh - B); g.lineTo(px, py); g.stroke();
-        g.beginPath(); g.arc(px, py, 2.6 * dpr, 0, 2 * Math.PI); g.fill();
+        const px = Math.round(xOf(l.hz, fmax) * W), py = Math.max(0, Math.min(Hh - B, y(D(l.db)))), on = l === hv?.line;
+        g.globalAlpha = on ? 1 : 0.45; g.lineWidth = (on ? 2 : 1) * dpr;
+        g.beginPath(); g.moveTo(px, 0); g.lineTo(px, Hh - B); g.stroke();
+        g.globalAlpha = 1;
+        g.beginPath(); g.arc(px, py, (on ? 4.5 : 3) * dpr, 0, 2 * Math.PI); g.fill();
+        if (on) { g.strokeStyle = col('--surface'); g.lineWidth = 1.5 * dpr; g.stroke(); g.strokeStyle = col('--warn'); }
       }
     }
     // the frequency markers (a line) and bands (a tinted span), across the plot, named at the top
@@ -230,7 +235,11 @@
     }
     const r = canvas.getBoundingClientRect(), t = (e.clientX - r.left) / r.width;
     const fq = fqAt(t, f.rate / 2), k = Math.round((fq * n) / f.rate);
-    hover = { x: e.clientX - r.left, fq, db: spec?.x?.[k], all: curves.length > 1 ? curves.map((c) => ({ name: c.name, color: c.color, db: c.x[k] })) : null };
+    // the model's line under the pointer (within 6 px of its frequency; the nearest), read in place of the curve
+    const px = e.clientX - r.left;
+    let line = null, best = 6;
+    if (sub) for (const l of shown) { const d = Math.abs(xOf(l.hz, f.rate / 2) * r.width - px); if (d <= best) { best = d; line = l; } }
+    hover = { x: px, fq, line, db: spec?.x?.[k], all: curves.length > 1 ? curves.map((c) => ({ name: c.name, color: c.color, db: c.x[k] })) : null };
     s.hoverFreq = fq; // a frequency marker (⇧M) goes there
   }
   const hz = (fq) => fmtFreq(fq, 3);
@@ -241,13 +250,13 @@
   <canvas bind:this={canvas} style="width:100%;height:{H}px" onpointermove={move} onpointerdown={down} onpointerup={up} onpointercancel={up} onpointerleave={() => { hover = null; s.hoverFreq = null; }}
           ondblclick={dbl} title="Ctrl/⌘ + wheel: zoom in frequency (then the wheel moves along) · Alt + wheel: zoom in level · double-click: all"></canvas>
   {#if fv || dv}<button class="zy mono" onclick={() => { fv = null; dv = null; }} title="Zoomed: click (or double-click the plot) to see all again">↔ {fv ? `${fmtFreqTick(fv[0])}–${fmtFreqTick(fv[1])} Hz` : 'all'} · ↕ {dv ? `${Math.round(dv[1])}…${Math.round(dv[0])} ${unit}` : 'all'}</button>{/if}
-  {#if hover}<span class="readchip mono" title={dbRefLong(f)}>{hz(hover.fq)} · {noteName(hover.fq)}{#if hover.all}{#each hover.all as c} · <b style="color:{c.color}">{c.name}</b> {c.db != null ? D(c.db).toFixed(1) : '…'}{/each} {unit}{:else} · {hover.db != null ? D(hover.db).toFixed(1) : '…'} {unit}{/if}</span>{/if}
+  {#if hover?.line}<span class="readchip mono line" title="A line of the model: its level at the start of the analysed part{opts.lines === 'esprit' ? ', its decay time τ (to 1/e) from the damping' : ''}">{lineName} · <b>{hz(hover.line.hz)}</b> · {noteName(hover.line.hz)} · {D(hover.line.db).toFixed(1)} {unit}{opts.lines === 'esprit' ? ` · τ ${fmtTau(hover.line.tau)}` : ''}</span>
+  {:else if hover}<span class="readchip mono" title={dbRefLong(f)}>{hz(hover.fq)} · {noteName(hover.fq)}{#if hover.all}{#each hover.all as c} · <b style="color:{c.color}">{c.name}</b> {c.db != null ? D(c.db).toFixed(1) : '…'}{/each} {unit}{:else} · {hover.db != null ? D(hover.db).toFixed(1) : '…'} {unit}{/if}</span>{/if}
 
 </div>
 {#if linesOn && sub}
-  <div class="peaks" title="The model's lines within 60 dB of the strongest (12 at most), by frequency: level at the start of the analysed part{opts.lines === 'esprit' ? ', decay time τ (to 1/e) from the damping' : ''}">
-    <span class="muted">{opts.lines === 'esprit' ? 'ESPRIT' : 'root-MUSIC'} · {sub.r / 2} sinusoid{sub.r === 2 ? '' : 's'}{(opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`}{shown.length < sub.lines.length ? `, ${shown.length} within 60 dB` : ''} · {sub.n} samples · {Math.round(sub.ms)} ms</span>
-    {#each lineList as l}<span class="pk mono"><b>{hz(l.hz)}</b> {noteName(l.hz)} · {D(l.db).toFixed(1)} {unit}{opts.lines === 'esprit' ? ` · τ ${fmtTau(l.tau)}` : ''}</span>{/each}
+  <div class="peaks" title="The model's lines within 60 dB of the strongest, as markers on the plot: point at one to read it">
+    <span class="muted">{lineName} · {sub.r / 2} sinusoid{sub.r === 2 ? '' : 's'}{(opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`}{shown.length < sub.lines.length ? `, ${shown.length} within 60 dB` : ''} · {sub.n} samples · {Math.round(sub.ms)} ms</span>
   </div>
 {:else if peaks.length}
   <div class="peaks" title="The strongest peaks, interpolated between bins">
@@ -267,4 +276,6 @@
   .pk { color: var(--muted); }
   .zy { position: absolute; top: 6px; right: 8px; height: 22px; padding: 0 8px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
   .pk b { color: var(--text); font-weight: 600; }
+  .readchip.line { color: var(--warn); }
+  .readchip.line b { font-weight: 600; }
 </style>
