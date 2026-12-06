@@ -42,7 +42,7 @@
 </script>
 
 <nav class="signals" aria-label="Sounds">
-  <div class="sg-brand"><span class="logo"></span>OpenAudioEditor <span class="by">by Choc</span></div>
+  <div class="sg-brand"><span class="logo"></span>OAEditor <span class="by">by Choc</span></div>
 
   <div class="openwrap">
     <Menu label="Open a sound" icon="plus" items={sources} fit title="An audio file, data, code, or the microphone" />

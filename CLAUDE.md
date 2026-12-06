@@ -539,8 +539,8 @@ key, a gear — never on screen by default.
   test signal (a linear chirp, a sinusoidal FM, a tone from 2 s, a click every second), is made,
   so there is something to see at once. Audio itself starts on the first Play or Record click
   (browsers allow it only then). No splash screen.
-- **Sidebar** (`SignalList`, 232 px, the whole height of the page: the brand on top, "OpenAudioEditor by
-  Choc", level with the top bar; at the bottom, as OASynth's, the theme, GitHub and the author's site;
+- **Sidebar** (`SignalList`, 232 px, the whole height of the page: the brand on top, "OAEditor by
+  Choc" (the short name on screen; OpenAudioEditor in the page's title, the figures and the repository), level with the top bar; at the bottom, as OASynth's, the theme, GitHub and the author's site;
   under the top bar, its height capped, on a narrow screen): where the sound comes from.
   - **Open a sound** on top, one menu of where a sound comes from: **Audio file…** (WAV read in
     Rust at their own rate, 8 to 32-bit and float; FLAC, MP3, OGG, M4A, a video's soundtrack

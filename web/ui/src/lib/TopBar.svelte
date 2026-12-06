@@ -40,7 +40,7 @@
 
 <header class="topbar tb3">
   <div class="tb-left">
-    <span class="brand-mini"><span class="logo"></span>OpenAudioEditor</span>
+    <span class="brand-mini"><span class="logo"></span>OAEditor</span>
     <div class="namebox">
       {#if s.files.length > 1}<button class="step" onclick={() => s.step(-1)} aria-label="Previous file" title="Previous open file">‹</button>{/if}
       <span class="name" title={f?.name}>{f?.name ?? 'No sound open'}</span>
