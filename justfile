@@ -53,6 +53,10 @@ tfr-bench:
     cargo build --release -p tfr --example dump
     python3 tfr/validation/bench.py
 
+# what each analysis costs on the real analysis.wasm, one thread, under Node (other builds: pass their directories)
+analysis-bench *dirs: wasm
+    node web/bench_analysis.mjs {{dirs}}
+
 # everything that must pass before handing back
 check:
     cargo fmt --all -- --check
