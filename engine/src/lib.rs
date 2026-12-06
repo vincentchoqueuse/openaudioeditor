@@ -15,6 +15,7 @@ pub mod json;
 pub mod ops;
 pub mod peaks;
 pub mod project;
+pub mod store;
 pub mod timeline;
 
 use project::Engine;
@@ -110,7 +111,7 @@ pub extern "C" fn w_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `W_ABI`).
-pub const ABI: u32 = 4;
+pub const ABI: u32 = 5;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);
@@ -315,6 +316,72 @@ pub extern "C" fn w_source_rate(sid: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn w_source_channels(sid: u32) -> u32 {
     with(|e| e.source(sid).map_or(0, |s| s.chans.len() as u32))
+}
+
+// ---- kept for the next visit (store.rs) ----
+
+/// The uid of a source (what the page files its audio under), or 0.
+#[no_mangle]
+pub extern "C" fn w_source_uid(sid: u32) -> u32 {
+    with(|e| e.source_uid(sid).unwrap_or(0))
+}
+
+/// Gives a source loaded again the uid it was saved under. Returns 0, or -1.
+#[no_mangle]
+pub extern "C" fn w_source_set_uid(sid: u32, uid: u32) -> i32 {
+    match with(|e| e.set_source_uid(sid, uid)) {
+        Ok(()) => 0,
+        Err(m) => {
+            set_error(&m);
+            -1
+        }
+    }
+}
+
+/// Channel `ch` of a source where it lies (its frames as f32, valid until the next call that changes the
+/// sources), or null: the page writes it to its storage from there, without a copy.
+#[no_mangle]
+pub extern "C" fn w_source_ptr(sid: u32, ch: u32) -> *const f32 {
+    with(|e| {
+        e.source(sid)
+            .ok()
+            .and_then(|s| s.chans.get(ch as usize))
+            .map_or(core::ptr::null(), |c| c.as_ptr())
+    })
+}
+
+/// Project `pid` written down (store.rs: its sources' table, base, crop and operations) into the result buffer.
+/// Returns its length, or -1.
+#[no_mangle]
+pub extern "C" fn w_project_state(pid: u32) -> i32 {
+    match with(|e| e.save(pid)) {
+        Ok(bytes) => result(bytes),
+        Err(m) => {
+            set_error(&m);
+            -1
+        }
+    }
+}
+
+/// A saved project brought back as a new one; `ids`: the sources of its table, loaded again, in its order.
+/// Returns its id, or -1.
+///
+/// # Safety
+/// `state` must hold `len` bytes and `ids` `n` u32.
+#[no_mangle]
+pub unsafe extern "C" fn w_project_restore(
+    state: *const u8,
+    len: usize,
+    ids: *const u32,
+    n: usize,
+) -> i32 {
+    match with(|e| e.restore(slice(state, len), slice(ids, n))) {
+        Ok(pid) => pid as i32,
+        Err(m) => {
+            set_error(&m);
+            -1
+        }
+    }
 }
 
 // ---- projects ----

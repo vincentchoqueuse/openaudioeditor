@@ -20,12 +20,20 @@ pub struct Source {
     pub rate: u32,
     pub chans: Vec<Vec<f32>>,
     pub peaks: Vec<Pyramid>,
+    /// Its number for the life of the engine (ids are reused once a source is freed): what the page files its
+    /// audio under (store.rs). Given by `Engine::add_source`.
+    pub uid: u32,
 }
 
 impl Source {
     pub fn new(rate: u32, chans: Vec<Vec<f32>>) -> Self {
         let peaks = chans.iter().map(|c| Pyramid::build(c)).collect();
-        Source { rate, chans, peaks }
+        Source {
+            rate,
+            chans,
+            peaks,
+            uid: 0,
+        }
     }
     pub fn frames(&self) -> usize {
         self.chans.first().map_or(0, |c| c.len())
@@ -68,6 +76,8 @@ pub struct Engine {
     pub sources: Vec<Option<Source>>,
     pub projects: Vec<Option<Project>>,
     pub clip: Option<Clip>,
+    /// The last uid given to a source.
+    pub next_uid: u32,
 }
 
 pub type Res<T> = Result<T, String>;
@@ -87,7 +97,9 @@ impl Engine {
         if chans.iter().any(|c| c.len() != n) {
             return Err("channels of different lengths".into());
         }
-        let src = Source::new(rate, chans);
+        let mut src = Source::new(rate, chans);
+        self.next_uid += 1;
+        src.uid = self.next_uid;
         if let Some(i) = self.sources.iter().position(|s| s.is_none()) {
             self.sources[i] = Some(src);
             Ok(i as u32)
@@ -141,7 +153,7 @@ impl Engine {
             .ok_or_else(|| format!("no project {pid}"))
     }
 
-    fn project_mut(&mut self, pid: u32) -> Res<&mut Project> {
+    pub(crate) fn project_mut(&mut self, pid: u32) -> Res<&mut Project> {
         self.projects
             .get_mut(pid as usize)
             .and_then(|p| p.as_mut())
@@ -439,7 +451,12 @@ impl Engine {
     }
 
     /// The timeline of `ops` done in order on the cropped base (their caches updated).
-    fn replay(&mut self, pid: u32, ops: &mut [Op], crop: Option<(usize, usize)>) -> Res<Timeline> {
+    pub(crate) fn replay(
+        &mut self,
+        pid: u32,
+        ops: &mut [Op],
+        crop: Option<(usize, usize)>,
+    ) -> Res<Timeline> {
         let mut tl = self.cropped(pid, crop)?;
         for op in ops.iter_mut() {
             self.apply(pid, &mut tl, op)?;

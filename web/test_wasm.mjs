@@ -227,4 +227,32 @@ assert.ok(cat.effects.find((e) => e.id === 'filter').params.find((p) => p.id ===
 
 ed.projectClose(cp);
 ed.gc();
+// kept for the next visit (store.rs): the project written down, its sources read where they lie, loaded into
+// another engine under their uids (as the page does from its storage) and the project brought back: the same sound
+// to the sample, the same recipe, nothing to undo
+{
+  ed.cut(pid, 3000, 5000);
+  ed.paste(pid, 100, 100);
+  const state = ed.projectState(pid), table = Editor.stateSources(state);
+  assert.ok(table.length >= 1 && table.every((t) => t.uid > 0 && t.rate === rate && t.channels === 2));
+  const other = new Editor(await instantiate(readFileSync(resolve(dir, 'editor.wasm'))));
+  const ids = table.map((t) => {
+    assert.equal(ed.sourceUid(t.id), t.uid);
+    const chans = Array.from({ length: t.channels }, (_, c) => ed.sourceBytes(t.id, c, t.frames).slice());
+    const id = other.sourceFilled(t.rate, t.channels, t.frames, (bytes) => chans.forEach((c, i) => bytes.set(c, i * t.frames * 4)));
+    other.setSourceUid(id, t.uid);
+    return id;
+  });
+  const back = other.projectRestore(state, ids);
+  assert.equal(other.len(back), ed.len(pid));
+  assert.deepEqual(other.render(back, 0, ed.len(pid), 2), ed.render(pid, 0, ed.len(pid), 2));
+  assert.deepEqual(other.recipe(back), ed.recipe(pid));
+  assert.deepEqual(other.info(back).crop, ed.info(pid).crop);
+  assert.equal(other.info(back).canUndo, false);
+  assert.deepEqual(Editor.stateSources(other.projectState(back)).map((t) => t.uid), table.map((t) => t.uid));
+  assert.throws(() => other.projectRestore(state.subarray(0, state.length - 3), ids), /cut short|damaged/);
+  assert.throws(() => Editor.stateSources(new Uint8Array(40)), /not a saved project/);
+  ed.undo(pid); ed.undo(pid);
+}
+
 console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);

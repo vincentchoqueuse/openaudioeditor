@@ -29,7 +29,7 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 4, A_ABI = 5;
+const W_ABI = 5, A_ABI = 5;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
@@ -111,7 +111,48 @@ export class Editor {
     chans.forEach((c, i) => all.set(c, i * frames));
     return this.check(this.withBytes(all, (p) => this.w.w_source_pcm(rate, chans.length, frames, p)));
   }
+  // a source of `frames` × `nch` planar f32 that `fill(bytes)` writes where the engine reads it (a file read
+  // straight into the engine's memory: no copy on the way)
+  sourceFilled(rate, nch, frames, fill) {
+    const bytes = Math.max(4, nch * frames * 4), ptr = this.w.w_alloc(bytes);
+    try {
+      fill(new Uint8Array(this.mem, ptr, nch * frames * 4));
+      return this.check(this.w.w_source_pcm(rate, nch, frames, ptr));
+    } finally { this.w.w_free(ptr, bytes); }
+  }
   sourceRate(sid) { return this.w.w_source_rate(sid); }
+
+  // ---- kept for the next visit (engine/src/store.rs) ----
+  // a source's uid: its number for the life of the engine (ids are reused), what its audio is filed under
+  sourceUid(sid) { return this.w.w_source_uid(sid) >>> 0; }
+  setSourceUid(sid, uid) { this.check(this.w.w_source_set_uid(sid, uid)); }
+  // channel `ch` of a source as it lies in the engine's memory: a view, to use before the next call
+  sourceBytes(sid, ch, frames) {
+    const p = this.w.w_source_ptr(sid, ch);
+    if (!p) throw new Error(`no source ${sid}`);
+    return new Uint8Array(this.mem, p, frames * 4);
+  }
+  // a project written down: its bytes; the sources it stands on are listed at their start (stateSources)
+  projectState(pid) { this.check(this.w.w_project_state(pid)); return this.takeResult(); }
+  // [{ uid, id, rate, channels, frames }]: the sources of a saved project, in its order
+  static stateSources(bytes) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.byteLength < 20 || v.getUint32(0, false) !== 0x4f414550) throw new Error('not a saved project'); // "OAEP"
+    const n = v.getUint32(16, true);
+    if (20 + n * 20 > bytes.byteLength) throw new Error('the saved project is cut short');
+    return Array.from({ length: n }, (_, k) => {
+      const u = (i) => v.getUint32(20 + k * 20 + i * 4, true);
+      return { uid: u(0), id: u(1), rate: u(2), channels: u(3), frames: u(4) };
+    });
+  }
+  // a saved project brought back (its operations done again); ids: its sources loaded again, in its order → pid
+  projectRestore(bytes, ids) {
+    const list = Uint32Array.from(ids), lp = this.w.w_alloc(Math.max(4, list.byteLength));
+    try {
+      new Uint32Array(this.mem, lp, list.length).set(list);
+      return this.check(this.withBytes(bytes, (p) => this.w.w_project_restore(p, bytes.byteLength, lp, list.length)));
+    } finally { this.w.w_free(lp, Math.max(4, list.byteLength)); }
+  }
   sourceChannels(sid) { return this.w.w_source_channels(sid); }
 
   projectNew(rate, nch) { return this.check(this.w.w_project_new(rate, nch)); }
