@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { instantiate, Editor, Analysis, opusPacketSamples } from './ui/public/wasm-api.js';
+import { instantiate, Editor, Analysis, opusPacketSamples, tileHalo, tileParts, joinParts } from './ui/public/wasm-api.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = process.argv[2] ?? resolve(here, '../target/wasm32-unknown-unknown/release');
@@ -133,6 +133,25 @@ for (const [method, p] of [[0, 0], [1, 0], [3, 0], [4, 6], [5, 6], [6, 0], [7, 1
   const loudest = [...Array(cols).keys()].map((c) => { let best = 0; for (let y = 0; y < height; y++) if (tile[y * cols + c] > tile[best * cols + c]) best = y; return best; });
   assert.ok(loudest.every((y, i) => i === 0 || y <= loudest[i - 1] + 1), `method ${method}: rows ${loudest}`);
   assert.ok(loudest[1] > loudest[cols - 2] + 10, `method ${method}: rows ${loudest}`);
+}
+// a tile shared between workers (tileParts, joinParts, a_tile's c0 and total): its parts joined are the whole tile,
+// byte for byte, for every method (a reassigned one with the columns half a window reaches on each side)
+{
+  const n = 300, h = 64, len = 1024, step = 48000 / n;
+  assert.deepEqual(tileParts(100, 4), [{ c0: 0, c1: 100, e0: 0, e1: 100 }]); // too few columns to share
+  assert.deepEqual(tileParts(300, 4).map((q) => [q.c0, q.c1]), [[0, 75], [75, 150], [150, 225], [225, 300]]);
+  assert.equal(tileHalo(0, len, step), 0);
+  assert.equal(tileHalo(1, len, step), Math.ceil(512 / step) + 1);
+  assert.equal(tileParts(300, 4, 40).length, 1); // mostly margins: one part
+  for (const [method, p] of [[0, 0], [1, 0], [3, 0], [4, 6], [5, 6], [6, 0], [7, 128], [13, 1]]) {
+    const seg = an.segment(method, p, len), frames = ed.columns(cp, 0, 48000, n, seg);
+    const o = { t0: 0, t1: 48000, rate: 48000, height: h, method, p };
+    const whole = an.tile(frames, n, len, o);
+    const parts = tileParts(n, 4, tileHalo(method, len, step));
+    assert.equal(parts.length, 4);
+    const joined = joinParts(parts, parts.map((q) => an.tile(frames.slice(q.e0 * seg, q.e1 * seg), q.e1 - q.e0, len, { ...o, c0: q.e0, total: n })), n, h);
+    assert.deepEqual(joined, whole, `method ${method}: the parts are not the whole`);
+  }
 }
 const spec = an.spectrum(chirp.subarray(0, 4096), 1024);
 assert.equal(spec.length, 513);

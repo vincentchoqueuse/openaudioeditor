@@ -26,7 +26,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 4;
+pub const ABI: u32 = 5;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);
@@ -273,6 +273,11 @@ pub extern "C" fn a_cost(
 /// `method()` (μ, ω0 or the Wigner-Ville time smoothing). `len`: the analysis length (window,
 /// CWT frame or lag window). Returns 0, or -1 when `len` is not a power of two in 64 … 65536.
 ///
+/// A part of a tile, so several workers can share one: with `total` > 0, [t0, t1) is the range of a tile of `total`
+/// columns and `frames` holds its columns `c0 … c0 + cols` only; the levels are those the whole tile has there
+/// (a reassigned view moves energy across columns: its caller adds the columns a window reaches on each side and
+/// drops them afterwards). `total` = 0: the whole tile.
+///
 /// # Safety
 /// `frames` must hold `cols * a_segment(method, p, len)` f32 and `out` `height * cols` bytes.
 #[no_mangle]
@@ -293,11 +298,14 @@ pub unsafe extern "C" fn a_tile(
     window_code: u32,
     method: u32,
     p: f64,
+    c0: usize,
+    total: usize,
     out: *mut u8,
 ) -> i32 {
-    if !valid(len) || cols == 0 || height == 0 || t1 <= t0 {
+    if !valid(len) || cols == 0 || height == 0 || t1 <= t0 || (total > 0 && c0 + cols > total) {
         return -1;
     }
+    let (c0, total) = if total == 0 { (0, cols) } else { (c0, total) };
     let spec = spec(method, p, len, window_code);
     let seg = spec.segment_len();
     let x: Vec<f64> = std::slice::from_raw_parts(frames, cols * seg)
@@ -305,8 +313,27 @@ pub unsafe extern "C" fn a_tile(
         .map(|&v| v as f64)
         .collect();
     let o = std::slice::from_raw_parts_mut(out, cols * height);
-    let grid = grid(t0, t1, cols, height, rate, fmin, fmax, scale, len);
-    let centres: Vec<f64> = (0..cols).map(|c| centre(t0, t1, cols, c)).collect();
+    // the part's own grid: the times of its first and last column edges in the whole tile; its centres are the
+    // whole tile's, to the sample
+    let edge = |c: usize| {
+        if c == total {
+            t1
+        } else {
+            t0 + c as f64 * (t1 - t0) / total as f64
+        }
+    };
+    let grid = grid(
+        edge(c0),
+        edge(c0 + cols),
+        cols,
+        height,
+        rate,
+        fmin,
+        fmax,
+        scale,
+        len,
+    );
+    let centres: Vec<f64> = (c0..c0 + cols).map(|c| centre(t0, t1, total, c)).collect();
     let energy = render(&x, &centres, &grid, &spec);
     levels(&energy, floor_db, top_db, o);
     0
@@ -447,6 +474,8 @@ mod tests {
                     0,
                     method,
                     0.5,
+                    0,
+                    0,
                     out.as_mut_ptr(),
                 )
             };
@@ -463,6 +492,83 @@ mod tests {
                 loudest[1] > loudest[cols - 2] + 10,
                 "method {method}: rows {loudest:?}"
             );
+        }
+    }
+
+    /// A tile computed in parts (as the page's workers share it) is the whole tile: column for column for the
+    /// methods whose columns are independent; for the reassigned one too, once each part is given the columns a
+    /// window reaches on each side (512 samples: 3 columns here).
+    #[test]
+    fn a_tile_in_parts_is_the_whole_tile() {
+        let n = 48000;
+        let x: Vec<f64> = tfr::signals::fmlin(n, 0.01, 0.3, 0.9)
+            .iter()
+            .zip(tfr::signals::fmlin(n, 0.4, 0.1, 0.5))
+            .map(|(a, b)| a + b)
+            .collect();
+        let (cols, len, h, halo) = (96usize, 1024usize, 64usize, 3usize);
+        for (method, p) in [
+            (0u32, 0.0),
+            (1, 0.0),
+            (3, 0.0),
+            (4, 6.0),
+            (6, 0.0),
+            (7, 64.0),
+        ] {
+            let seg = a_segment(method, p, len);
+            let mut frames = vec![0f32; cols * seg];
+            for c in 0..cols {
+                let t = centre(0.0, n as f64, cols, c) as isize;
+                for j in 0..seg {
+                    let i = t + j as isize - (seg / 2) as isize;
+                    if i >= 0 && (i as usize) < n {
+                        frames[c * seg + j] = x[i as usize] as f32;
+                    }
+                }
+            }
+            let tile = |c0: usize, k: usize, total: usize| {
+                let mut out = vec![0u8; k * h];
+                let r = unsafe {
+                    a_tile(
+                        frames[c0 * seg..].as_ptr(),
+                        k,
+                        len,
+                        0.0,
+                        n as f64,
+                        48000.0,
+                        h,
+                        20.0,
+                        24000.0,
+                        1,
+                        -100.0,
+                        0.0,
+                        0,
+                        method,
+                        p,
+                        c0,
+                        total,
+                        out.as_mut_ptr(),
+                    )
+                };
+                assert_eq!(r, 0);
+                out
+            };
+            let whole = tile(0, cols, 0);
+            assert!(whole.iter().any(|&v| v > 100), "method {method}: empty");
+            let margin = if method == 1 { halo } else { 0 };
+            for c0 in (0..cols).step_by(32) {
+                let (e0, e1) = (c0.saturating_sub(margin), (c0 + 32 + margin).min(cols));
+                let part = tile(e0, e1 - e0, cols);
+                for y in 0..h {
+                    for c in c0..c0 + 32 {
+                        assert_eq!(
+                            part[y * (e1 - e0) + c - e0],
+                            whole[y * cols + c],
+                            "method {method}, row {y}, column {c}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

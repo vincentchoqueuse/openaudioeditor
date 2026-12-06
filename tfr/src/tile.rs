@@ -301,6 +301,10 @@ fn reassigned(
 ) {
     let mut stft = Stft::new(window, cols.len, cols.len);
     let norm = spectrogram_scale(&stft) / stft.win.enbw(stft.nfft);
+    // A value sent further than the window reaches (half its length) is dropped: the ratio X_th / X_h is unbounded
+    // near a zero of the spectrogram, where it scatters specks of almost no energy anywhere. It also makes a column
+    // depend only on its neighbours within half a window, so a tile can be computed in parts.
+    let reach = cols.len as f64 / 2.0;
     for (c, &tc) in centres.iter().enumerate().take(grid.cols) {
         let f = stft.frame(cols.window(c), how.need());
         for k in 0..stft.bins() {
@@ -311,6 +315,9 @@ fn reassigned(
             let Some((dt, w)) = position(&f, k, stft.omega(k), how) else {
                 continue;
             };
+            if dt.abs() > reach {
+                continue;
+            }
             if let (Some(cc), Some(r)) = (grid.col(tc + dt), grid.row(w)) {
                 out[r * grid.cols + cc] += en;
             }

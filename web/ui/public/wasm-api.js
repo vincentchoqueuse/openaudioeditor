@@ -29,10 +29,33 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 4, A_ABI = 4;
+const W_ABI = 4, A_ABI = 5;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
+}
+
+// ---- a tile shared between workers ----
+// The columns a reassigned view (methods 1, 2) can move energy across: half a window, in columns of `step` samples,
+// and one more; the other methods compute each column on its own
+export const tileHalo = (method, len, step) => (method === 1 || method === 2 ? Math.ceil(len / 2 / Math.max(step, 1e-9)) + 1 : 0);
+// `cols` columns in at most `k` parts { c0, c1 (the columns it gives), e0, e1 (those it computes: `halo` more on
+// each side, within the tile) }; fewer parts when they would be under 64 columns, or mostly halo
+export function tileParts(cols, k, halo = 0) {
+  k = Math.max(1, Math.min(k, Math.floor(cols / Math.max(64, 4 * halo))));
+  return Array.from({ length: k }, (_, i) => {
+    const c0 = Math.floor((i * cols) / k), c1 = Math.floor(((i + 1) * cols) / k);
+    return { c0, c1, e0: Math.max(0, c0 - halo), e1: Math.min(cols, c1 + halo) };
+  });
+}
+// the parts' levels (each (e1 − e0) wide, row 0 = top) → the tile's, `cols` wide
+export function joinParts(parts, levels, cols, height) {
+  const out = new Uint8Array(cols * height);
+  parts.forEach((q, i) => {
+    const w = q.e1 - q.e0, lv = levels[i];
+    for (let y = 0; y < height; y++) out.set(lv.subarray(y * w + q.c0 - q.e0, y * w + q.c1 - q.e0), y * cols + q.c0);
+  });
+  return out;
 }
 
 export async function instantiate(moduleOrBytes) {
@@ -182,12 +205,14 @@ export class Analysis {
   //   3 synchrosqueezed STFT, 4 scalogram (p = ω0), 5 synchrosqueezed CWT (p = ω0), 6 pseudo Wigner-Ville,
   //   7 smoothed pseudo Wigner-Ville (p = time smoothing, samples)
   // window: 0 Hann, 1 Hamming, 2 Blackman-Harris, 3 rectangular, 4 Gaussian
-  tile(frames, cols, len, { t0, t1, rate, height, fmin = 20, fmax = rate / 2, scale = 1, floorDb = -110, topDb = -10, window = 0, method = 0, p = 0 }) {
+  // A part of a tile (tileParts below): with `total`, [t0, t1) is the range of a tile of `total` columns and
+  //   `frames` holds its columns c0 … c0 + cols only
+  tile(frames, cols, len, { t0, t1, rate, height, fmin = 20, fmax = rate / 2, scale = 1, floorDb = -110, topDb = -10, window = 0, method = 0, p = 0, c0 = 0, total = 0 }) {
     const outBytes = cols * height;
     const ip = this.a.a_alloc(frames.byteLength), op = this.a.a_alloc(outBytes);
     try {
       new Float32Array(this.mem, ip, frames.length).set(frames);
-      if (this.a.a_tile(ip, cols, len, t0, t1, rate, height, fmin, fmax, scale, floorDb, topDb, window, method, p, op) < 0) throw new Error('bad time-frequency settings');
+      if (this.a.a_tile(ip, cols, len, t0, t1, rate, height, fmin, fmax, scale, floorDb, topDb, window, method, p, c0, total, op) < 0) throw new Error('bad time-frequency settings');
       return new Uint8Array(this.mem, op, outBytes).slice();
     } finally {
       this.a.a_free(ip, frames.byteLength);

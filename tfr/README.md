@@ -37,7 +37,9 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
 ## Methods and their references
 
 - **Reassignment** (Kodera, Gendrin & de Villedary 1976; Auger & Flandrin, *IEEE Trans. SP* 43(5), 1995):
-  t̂ = t + Re(F_Th / F_h), ω̂ = ω − Im(F_Dh / F_h).
+  t̂ = t + Re(F_Th / F_h), ω̂ = ω − Im(F_Dh / F_h). On a tile, a value sent further in time than half the window is
+  dropped (the ratio is unbounded near a zero of the spectrogram): a column then depends only on its neighbours
+  within half a window.
 - **Levenberg-Marquardt reassignment** (Auger, Chassande-Mottin & Flandrin, *ICASSP* 2012): (t̃, ω̃) = (t, ω) −
   (∇R + μI)⁻¹ R, from the second derivatives of the STFT phase (eqs. 8, 16–19 of the paper), rewritten for the
   centred convention. μ = 0 is a full Newton step, large μ leaves the spectrogram unchanged.
