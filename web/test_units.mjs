@@ -1,0 +1,141 @@
+// test_units.mjs — what the numbers mean (ui/src/lib/units.js) and the data the page opens (ui/src/lib/dataimport.js),
+// under Node with the analysis module: a sinusoid of amplitude A reads 20·log10(A) on the spectrum; white noise
+// of variance σ² reads 10·log10(2σ²/fs) dB/Hz as a density, for every window; the windows' ENBW; quantities in
+// their unit; tables (comma, semicolon with a decimal comma, spaces, a header or not, a time column and its rate,
+// a unit in a header) and NumPy arrays (float, integer, Fortran order, channels first). The levels were checked
+// against SciPy 1.x (scipy.signal.welch, both scalings: within 2e-6 dB).
+// Run: node web/test_units.mjs (after the wasm build)
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { instantiate, Analysis } from './ui/public/wasm-api.js';
+import { enbwBins, densityOffset, fmtQty, dbRef, ampLabel } from './ui/src/lib/units.js';
+import { parseTable, parseNpy, channelsOf, peakOf } from './ui/src/lib/dataimport.js';
+import { parseFreq, fmtFreq } from './ui/src/lib/timefmt.js';
+import { parseValue, fmtParam } from './ui/src/lib/slider.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const A = new Analysis(await instantiate(readFileSync(resolve(here, '../target/wasm32-unknown-unknown/release/analysis.wasm'))));
+
+// ENBW: Hann 1.5, Hamming 1.3628, 4-term Blackman-Harris 2.0044, rectangle 1 (bins)
+assert.ok(Math.abs(enbwBins(0) - 1.5) < 1e-12);
+assert.ok(Math.abs(enbwBins(1) - 1.36283) < 1e-4);
+assert.ok(Math.abs(enbwBins(2) - 2.00435) < 1e-4);
+assert.equal(enbwBins(3), 1);
+
+// a sinusoid of amplitude A on a bin: 20·log10(A) dBFS; white noise: its density 2σ²/fs
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const randn = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+const fs = 8000, n = 1024, len = 400000;
+const tone = Float32Array.from({ length: 65536 }, (_, i) => 0.25 * Math.sin((2 * Math.PI * 100 * i) / n));
+assert.ok(Math.abs(A.spectrum(tone, n, 0, n / 2)[100] - 20 * Math.log10(0.25)) < 0.01);
+const sigma = 0.1, noise = Float32Array.from({ length: len }, () => sigma * randn());
+for (const w of [0, 1, 2, 3]) {
+  const s = A.spectrum(noise, n, w, n / 2), off = densityOffset(w, n, fs);
+  let m = 0;
+  for (let k = 10; k < n / 2 - 10; k++) m += 10 ** ((s[k] - off) / 10);
+  const got = 10 * Math.log10(m / (n / 2 - 20)), want = 10 * Math.log10((2 * sigma * sigma) / fs);
+  assert.ok(Math.abs(got - want) < 0.15, `window ${w}: ${got.toFixed(2)} dB/Hz, expected ${want.toFixed(2)}`);
+}
+
+// quantities and references
+assert.equal(fmtQty(0.0032, 'V'), '3.2 mV');
+assert.equal(fmtQty(2500, 'Pa'), '2.5 kPa');
+assert.equal(dbRef({ unit: '' }), 'dBFS');
+assert.equal(dbRef({ unit: 'V', scale: 0.002 }), 'dB re 2 mV');
+assert.equal(ampLabel(0.5, { unit: 'g', scale: 4 }), '2 g');
+
+// tables
+{
+  const t = Array.from({ length: 101 }, (_, i) => `${(i / 250).toFixed(3)},${Math.sin(i / 5) * 0.003},${i % 7}`).join('\n');
+  const p = parseTable(`time (s),lead I (V),count\n${t}`);
+  assert.equal(p.rows, 101);
+  assert.equal(p.timeCol, 0);
+  assert.ok(Math.abs(p.rate - 250) < 1e-6);
+  assert.equal(p.columns[1].unit, 'V');
+  const ch = channelsOf(p, [1], peakOf(p, [1]));
+  assert.ok(Math.abs(Math.max(...ch[0].map(Math.abs)) - 1) < 1e-6);
+}
+{
+  const p = parseTable('# a comment\nt_ms;val\n0;1,5\n2;2,5\n4;3,5\n');
+  assert.ok(Math.abs(p.rate - 500) < 1e-9); // milliseconds: 2 ms steps
+  assert.deepEqual([...p.columns[1].values], [1.5, 2.5, 3.5]);
+}
+{
+  const p = parseTable('1 2\n3 4\n5 6\n');
+  assert.equal(p.timeCol, 0); // a first column rising evenly is proposed as the time (the dialog undoes it in a click)
+  assert.ok(Math.abs(p.rate - 0.5) < 1e-12);
+  const q = parseTable('0.3 2\n-1.2 4\n0.8 6\n');
+  assert.equal(q.timeCol, -1); // not rising: values
+}
+assert.throws(() => parseTable('a,b\nx,y\nz,w\n'), /not numbers/);
+
+// NumPy: float 1-D, channels first, integer in Fortran order
+const npy = (descr, shape, data, fortran = false) => {
+  let h = `{'descr': '${descr}', 'fortran_order': ${fortran ? 'True' : 'False'}, 'shape': (${shape.join(', ')}${shape.length === 1 ? ',' : ''}), }`;
+  h += ' '.repeat(63 - ((10 + h.length) % 64)) + '\n';
+  const b = new Uint8Array(10 + h.length + data.byteLength);
+  b.set([0x93, ...'NUMPY'].map((c) => (typeof c === 'string' ? c.charCodeAt(0) : c)), 0);
+  b[6] = 1; b[7] = 0; b[8] = h.length & 255; b[9] = h.length >> 8;
+  b.set(new TextEncoder().encode(h), 10);
+  b.set(new Uint8Array(data.buffer), 10 + h.length);
+  return b.buffer;
+};
+{
+  const p = parseNpy(npy('<f4', [4], new Float32Array([1, 2, 3, 4])));
+  assert.deepEqual([...p.columns[0].values], [1, 2, 3, 4]);
+  const q = parseNpy(npy('<f8', [2, 5], new Float64Array([0, 1, 2, 3, 4, 10, 11, 12, 13, 14])));
+  assert.equal(q.columns.length, 2); // (2, 5): channels first
+  assert.deepEqual([...q.columns[1].values], [10, 11, 12, 13, 14]);
+  const r = parseNpy(npy('<i2', [3, 2], new Int16Array([1, 2, 3, 4, 5, 6]), true)); // Fortran: column after column
+  assert.deepEqual([...r.columns[0].values], [1, 2, 3]);
+  assert.deepEqual([...r.columns[1].values], [4, 5, 6]);
+  assert.throws(() => parseNpy(npy('>f8', [2], new Float64Array(2))), /Big-endian/);
+}
+
+// frequencies typed: every way a person writes one; an effect's value reads back as it is shown
+{
+  for (const [t, v] of [['1500', 1500], ['1.5k', 1500], ['1,5 kHz', 1500], ['2e3 Hz', 2000], [' 440 hz ', 440], ['0.2 MHz', 2e5], ['44.1k', 44100]]) assert.equal(parseFreq(t), v, t);
+  for (const t of ['', 'abc', '-3', '1.5 kk', '3 dB']) assert.ok(Number.isNaN(parseFreq(t)), t);
+  const freq = { id: 'freq', unit: 'Hz', min: 20, max: 20000, step: 1, labels: [] };
+  for (const v of [80, 1200, 12000]) assert.equal(parseValue(freq, fmtParam(freq, v)), v, fmtParam(freq, v));
+  assert.equal(parseValue(freq, '1.2 kHz'), 1200);
+  assert.equal(parseValue(freq, '50k'), 20000); // clamped to its range
+  assert.equal(parseValue({ unit: 'dB', min: -24, max: 24, step: 0.1 }, '−3 dB'), -3);
+  assert.equal(parseFreq(fmtFreq(1234.5)), 1230); // fmtFreq rounds to its digits
+}
+
+// the scalogram's wavelets: the UI's defaults (methods.js WAVELETS) are the engine's (a setting of 0 asks for them)
+{
+  const { WAVELETS } = await import('./ui/src/lib/methods.js');
+  for (const w of WAVELETS) {
+    const own = A.waveletReach(w.id ? w.id * 1000 : 6), given = A.waveletReach(w.id ? w.id * 1000 + (w.def ?? 0) : w.def);
+    assert.ok(Math.abs(own - given) < 1e-9 * own, `${w.label}: default ${w.def} is not the engine's`);
+    assert.ok(own > 0 && Number.isFinite(own), w.label);
+  }
+  assert.equal(A.waveletReach(6), 24); // Morlet: ±4σ, 4·ω0
+}
+
+// the cepstrum: the inverse transform of ln|X| from the same Welch spectrum, against a direct sum; a harmonic sound
+// of period 160 samples peaks at q = 160
+{
+  const n = 1024, rate = 16000, P = 160;
+  const x = new Float32Array(16000).map((_, i) => { let v = 0; for (let h = 1; h < 30; h++) v += Math.sin(2 * Math.PI * h * i / P) / h; return 0.2 * v; });
+  const db = A.spectrum(x, n, 0, n / 2), c = A.cepstrum(x, n, 0, n / 2);
+  assert.equal(c.length, n / 2 + 1);
+  const L = (k) => (db[k <= n / 2 ? k : n - k] * Math.LN10) / 20;
+  let worst = 0;
+  for (const q of [0, 1, 7, 160, 333, 512]) {
+    let v = 0;
+    for (let k = 0; k < n; k++) v += L(k) * Math.cos((2 * Math.PI * k * q) / n);
+    worst = Math.max(worst, Math.abs(v / n - c[q]));
+  }
+  assert.ok(worst < 1e-4, `cepstrum vs its definition: ${worst}`);
+  let best = 20;
+  for (let q = 20; q <= n / 2; q++) if (c[q] > c[best]) best = q;
+  assert.equal(best, P, `peak at ${best}, not ${P} (${rate / P} Hz)`);
+}
+
+console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum');

@@ -1,0 +1,195 @@
+// test_wasm.mjs — end-to-end smoke test of the real editor.wasm and analysis.wasm under Node, through the same
+// wasm-api.js the page uses: import a WAV, edit, run every effect of the catalog, undo/redo, peaks, render, export
+// WAV and Ogg, read the recipe, and draw a spectrogram tile of a chirp. Run: node web/test_wasm.mjs [wasm dir].
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { instantiate, Editor, Analysis, opusPacketSamples } from './ui/public/wasm-api.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dir = process.argv[2] ?? resolve(here, '../target/wasm32-unknown-unknown/release');
+const ed = new Editor(await instantiate(readFileSync(resolve(dir, 'editor.wasm'))));
+const an = new Analysis(await instantiate(readFileSync(resolve(dir, 'analysis.wasm'))));
+
+// a stereo 16-bit WAV, 1 s at 44.1 kHz: 440 Hz left, 880 Hz right, at half scale
+const rate = 44100, n = rate;
+const wav = new DataView(new ArrayBuffer(44 + n * 4));
+const w4 = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
+w4(0, 'RIFF'); wav.setUint32(4, 36 + n * 4, true); w4(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+wav.setUint16(20, 1, true); wav.setUint16(22, 2, true); wav.setUint32(24, rate, true); wav.setUint32(28, rate * 4, true);
+wav.setUint16(32, 4, true); wav.setUint16(34, 16, true); w4(36, 'data'); wav.setUint32(40, n * 4, true);
+for (let i = 0; i < n; i++) {
+  wav.setInt16(44 + i * 4, Math.round(16383 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+  wav.setInt16(46 + i * 4, Math.round(16383 * Math.sin(2 * Math.PI * 880 * i / rate)), true);
+}
+
+const cat = ed.catalog();
+assert.equal(cat.version, 1);
+assert.ok(cat.effects.length >= 8 && cat.effects.every((e) => e.id && e.name && Array.isArray(e.params)));
+
+const sid = ed.sourceWav(new Uint8Array(wav.buffer));
+assert.equal(ed.sourceRate(sid), rate);
+assert.equal(ed.sourceChannels(sid), 2);
+const pid = ed.projectNew(rate, 2);
+ed.load(pid, sid); // opening a file is not an edit
+assert.equal(ed.len(pid), n);
+assert.equal(ed.info(pid).canUndo, false, 'nothing to undo after opening');
+
+const pk = ed.peaks(pid, 0, n, 100, 2);
+assert.ok(Math.abs(pk[1] - 0.5) < 0.01 && Math.abs(pk[0] + 0.5) < 0.01, 'left peaks ±0.5');
+
+ed.cut(pid, 1000, 11000);
+assert.equal(ed.len(pid), n - 10000);
+ed.paste(pid, 0, 0);
+assert.equal(ed.len(pid), n);
+assert.equal(ed.info(pid).clipboard, 10000);
+assert.ok(ed.undo(pid) && ed.undo(pid));
+assert.equal(ed.len(pid), n);
+assert.ok(ed.redo(pid));
+assert.equal(ed.len(pid), n - 10000);
+assert.ok(ed.undo(pid));
+
+for (const e of cat.effects) ed.effect(pid, 0, 22050, e.id, e.params.map((p) => p.default));
+const rec = ed.recipe(pid);
+assert.equal(rec.format, 'oaeditor-recipe');
+assert.equal(rec.ops.length, cat.effects.length); // the opened file is the recipe's input, not an op
+assert.deepEqual(rec.ops[0], { op: 'effect', start: 0, end: 22050, effect: 'gain', params: { db: 0 } });
+// the processing list: an effect switched off and changed after the fact, the change undone, an effect removed
+const si = cat.effects.findIndex((e) => e.id === 'silence');
+assert.equal(ed.render(pid, 1000, 1, 2)[0], 0, 'silenced');
+ed.setEffect(pid, si, 0, 22050, false, [], true);
+assert.notEqual(ed.render(pid, 1000, 1, 2)[0], 0, 'silence switched off');
+assert.equal(ed.recipe(pid).ops[si].on, false);
+ed.setEffect(pid, 0, 0, 22050, true, [-6], false);
+assert.equal(ed.recipe(pid).ops[0].params.db, -6);
+ed.undo(pid); // both changes, as one step
+assert.equal(ed.render(pid, 1000, 1, 2)[0], 0, 'silenced again');
+ed.removeOp(pid, si);
+assert.equal(ed.recipe(pid).ops.length, cat.effects.length - 1);
+ed.undo(pid);
+for (let i = 0; i < cat.effects.length; i++) ed.undo(pid);
+assert.equal(ed.recipe(pid).ops.length, 0);
+// the source cropped: half a second kept, an effect on the whole sound follows it, undo comes back
+ed.effect(pid, 0, n, 'gain', [-6]);
+assert.equal(ed.recipe(pid).ops[0].whole, true);
+ed.setCrop(pid, 11025, 33075);
+assert.equal(ed.len(pid), 22050);
+assert.deepEqual(ed.info(pid).crop, [11025, 33075]);
+assert.equal(ed.info(pid).ops[0].end, 22050, 'the gain on the whole of the crop');
+assert.equal(ed.basePeaks(pid, 0, 44100, 10, 2).length, 40);
+assert.equal(ed.basePeaks(pid, 0, 11025, 10, 2).length, 40, 'the part the crop leaves out');
+const side = ed.signal(pid, 1000, 100, -2), left = ed.signal(pid, 1000, 100, 0), right = ed.signal(pid, 1000, 100, 1);
+assert.ok(side.every((v, i) => Math.abs(v - 0.5 * (left[i] - right[i])) < 1e-6), 'the side: half the difference');
+const x100 = 0.5 * Math.sin(2 * Math.PI * 440 * (11025 + 100) / rate); // the file at the crop's frame 100
+ed.setMonitor(pid, -2); // before the effects: heard and drawn (not exported)
+assert.equal(ed.info(pid).monitor, true);
+assert.ok(Math.abs(ed.render(pid, 100, 1, 2)[0] - x100) < 1e-3, 'heard: the file, no gain');
+ed.setMonitor(pid, -1);
+assert.equal(ed.info(pid).monitor, false);
+assert.ok(Math.abs(ed.render(pid, 100, 1, 2)[0] - x100 * 10 ** (-6 / 20)) < 1e-3, 'heard again: with the gain');
+ed.undo(pid);
+assert.equal(ed.len(pid), n);
+ed.undo(pid);
+
+assert.throws(() => ed.effect(pid, 0, 100, 'no_such_effect'), /unknown effect/);
+assert.throws(() => ed.effect(pid, 50, 50, 'gain', [3]), /select a range/);
+
+ed.effect(pid, 0, n, 'normalize', [-1]);
+const r = ed.render(pid, 0, n, 2);
+assert.equal(r.got, n);
+const peak = r.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+assert.ok(Math.abs(20 * Math.log10(peak) + 1) < 0.01, `normalized to −1 dBFS (${20 * Math.log10(peak)})`);
+
+const out = ed.exportWav(pid, 0, n, 24);
+assert.equal(new TextDecoder().decode(out.subarray(0, 4)), 'RIFF');
+assert.equal(out.length, 44 + n * 2 * 3);
+const back = ed.sourceWav(out);
+assert.equal(ed.sourceRate(back), rate);
+
+const r48 = ed.render48k(pid, 0, n, 2);
+assert.equal(r48.length, 2);
+assert.equal(r48[0].length, 48000);
+
+ed.oggBegin(2, rate, 312);
+ed.oggPacket(new Uint8Array([0xfc, 1, 2, 3]), opusPacketSamples(new Uint8Array([0xfc]))); // CELT 20 ms
+const ogg = ed.oggFinish(960);
+assert.equal(new TextDecoder().decode(ogg.subarray(0, 4)), 'OggS');
+assert.equal(opusPacketSamples(new Uint8Array([0xfc])), 960);
+assert.equal(opusPacketSamples(new Uint8Array([0x0b, 0x03])), 3 * 960); // SILK 20 ms, code 3: 3 frames
+
+// spectrogram: a chirp's loudest row moves up from left to right
+const cp = ed.projectNew(48000, 1);
+const chirp = new Float32Array(48000).map((_, i) => { const t = i / 48000; return 0.5 * Math.sin(2 * Math.PI * (300 * t + 4000 * t * t)); });
+ed.insert(cp, 0, ed.sourcePcm(48000, [chirp]));
+const cols = 24, win = 1024, height = 96;
+// spectrogram, reassigned, synchrosqueezed STFT, scalogram, synchrosqueezed CWT, PWV, SPWV
+for (const [method, p] of [[0, 0], [1, 0], [3, 0], [4, 6], [5, 6], [6, 0], [7, 128]]) {
+  const seg = an.segment(method, p, win);
+  assert.ok(seg >= win);
+  assert.ok(an.cost(method, p, win, cols, height, { rate: 48000 }) > 0);
+  const frames = ed.columns(cp, 0, 48000, cols, seg);
+  const tile = an.tile(frames, cols, win, { t0: 0, t1: 48000, rate: 48000, height, method, p });
+  const loudest = [...Array(cols).keys()].map((c) => { let best = 0; for (let y = 0; y < height; y++) if (tile[y * cols + c] > tile[best * cols + c]) best = y; return best; });
+  assert.ok(loudest.every((y, i) => i === 0 || y <= loudest[i - 1] + 1), `method ${method}: rows ${loudest}`);
+  assert.ok(loudest[1] > loudest[cols - 2] + 10, `method ${method}: rows ${loudest}`);
+}
+const spec = an.spectrum(chirp.subarray(0, 4096), 1024);
+assert.equal(spec.length, 513);
+
+// the empirical modes of the chirp plus a 100 Hz tone: complete, the chirp in mode 1, its Hilbert-Huang spectrum
+// climbing as the spectrogram's does; the Empirical modes effect dropping the chirp
+const slow = Float32Array.from(chirp, (v, i) => v + 0.3 * Math.sin(2 * Math.PI * 100 * i / 48000));
+for (const o of [{ kind: 0 }, { kind: 2, trials: 4 }]) {
+  const { rows, modes } = an.emd(slow, { ...o, sift: 1, k: 10 });
+  assert.ok(rows >= 3, `${rows} modes`);
+  const err = slow.reduce((m, v, i) => { let t = 0; for (let r = 0; r < rows; r++) t += modes[r * 48000 + i]; return Math.max(m, Math.abs(t - v)); }, 0);
+  assert.ok(err < 1e-5, `modes add up (${err})`);
+  assert.ok(an.emdWork(48000, { ...o, k: 10 }) > 0);
+  const info = an.emdInfo(modes, rows, 48000, 0, 48000, 48000);
+  assert.ok(info[2 * rows - 1] === 0, 'the trend has no frequency');
+  if (o.kind === 0) assert.ok(Math.abs(info[1] - 4300) < 50 && Math.abs(info[0] - 0.354) < 0.01, `mode 1 is the chirp: ${info[0]}, ${info[1]} Hz`);
+  const hht = an.hht(modes, rows - 1, 48000, 0, cols, { t0: 0, t1: 48000, rate: 48000, height, fmin: 20, scale: 0, floorDb: -60, topDb: 0 });
+  const top = [...Array(cols).keys()].map((c) => { let best = height - 1; for (let y = 0; y < height; y++) if (hht[y * cols + c] > hht[best * cols + c]) best = y; return best; });
+  if (o.kind === 0) assert.ok(top[1] > top[cols - 2] + 10, `HHT rows ${top}`); // (4 noisy trials blur CEEMDAN's)
+}
+const mp = ed.projectNew(48000, 1);
+ed.insert(mp, 0, ed.sourcePcm(48000, [slow]));
+const modesFx = cat.effects.find((e) => e.id === 'modes');
+assert.ok(modesFx.params[0].mask && modesFx.params[0].labels.length === 11);
+ed.effect(mp, 0, 48000, 'modes', [2046, 0, 20, 0.2]); // all but mode 1 (the chirp): the 100 Hz tone, away from the ends
+const kept = ed.render(mp, 0, 48000, 1);
+const tone = (i) => 0.3 * Math.sin(2 * Math.PI * 100 * i / 48000);
+const off = kept.subarray(8000, 40000).reduce((m, v, i) => Math.max(m, Math.abs(v - tone(i + 8000))), 0);
+assert.ok(off < 0.05, `the Empirical modes effect keeps the slow tone (${off})`);
+ed.projectClose(mp);
+
+// the Filter effect's design: an elliptic low-pass meets its template; an impossible one says why
+const fd = ed.filterDesign([0, 3, 0, 4, 2000, 4000, 500, 0.1, 80, 1], 48000);
+assert.ok(fd.kind === 'iir' && fd.order >= 4 && fd.sos.length === Math.ceil(fd.order / 2) && fd.poles.length === fd.order, JSON.stringify(fd).slice(0, 200));
+const fir = ed.filterDesign([0, 7, 0, 4, 2000, 4000, 1000, 1, 50, 0], 48000);
+assert.ok(fir.kind === 'fir' && fir.taps.length % 2 === 1 && fir.zeros.length === fir.taps.length - 1);
+assert.ok(ed.filterDesign([0, 0, 0, 4, 23990, 0, 500, 1, 40, 0], 48000).error, 'a stopband edge past Nyquist is refused');
+assert.ok(cat.effects.find((e) => e.id === 'filter').params.find((p) => p.id === 'f2').when === 'response=2,3');
+
+// resampling: the sound as processed at another rate, as a new source; a tone above the new Nyquist goes, not folds
+{
+  const rp = ed.projectNew(48000, 1), n = 48000;
+  const mix = new Float32Array(n).map((_, i) => 0.4 * Math.sin(2 * Math.PI * 1000 * i / 48000) + 0.4 * Math.sin(2 * Math.PI * 12000 * i / 48000));
+  ed.load(rp, ed.sourcePcm(48000, [mix]));
+  ed.effect(rp, 0, n, 'gain', [-6]);
+  const sid = ed.resampled(rp, 0, n, 16000);
+  assert.ok(ed.sourceRate(sid) === 16000 && ed.sourceChannels(sid) === 1);
+  const q = ed.projectNew(16000, 1);
+  ed.load(q, sid);
+  assert.equal(ed.len(q), 16000);
+  const y = ed.render(q, 0, 16000, 1), g = 10 ** (-6 / 20);
+  const err = y.subarray(1000, 15000).reduce((m, v, i) => Math.max(m, Math.abs(v - g * 0.4 * Math.sin(2 * Math.PI * 1000 * (i + 1000) / 16000))), 0);
+  assert.ok(err < 2e-3, `resampled to 16 kHz with its gain, 12 kHz gone (${err})`);
+  assert.throws(() => ed.resampled(rp, 0, n, 10), /sample rate/);
+  ed.projectClose(q); ed.projectClose(rp);
+}
+
+ed.projectClose(cp);
+ed.gc();
+console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);
