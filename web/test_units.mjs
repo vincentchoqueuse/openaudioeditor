@@ -138,4 +138,25 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.equal(best, P, `peak at ${best}, not ${P} (${rate / P} Hz)`);
 }
 
-console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum');
+// what a spectrum analyses (reps.js): the whole sound at first, whatever is selected; the selection when asked
+// for, the whole sound while there is none; the interval markers ticked, one each; a remembered scope no longer
+// offered ('sel', the default of before) is the whole sound
+{
+  const { spectrumScopes, scopeOf, SPECTRUM_DEFAULTS, CEPSTRUM_DEFAULTS, SCOPES } = await import('./ui/src/lib/reps.js');
+  const f = { length: 1000, rate: 100, sel: { a: 100, b: 300 }, markers: [{ id: 'm1', kind: 'range', at: 1, to: 2, name: 'R1', color: '#f00' }, { id: 'm2', kind: 'time', at: 3, name: 'T1' }] };
+  const span = (o, file = f) => spectrumScopes(file, o).map((x) => [x.a, x.b]);
+  assert.deepEqual(SCOPES.map((x) => x.id), ['whole', 'selection', 'ranges']);
+  assert.equal(SPECTRUM_DEFAULTS.scope, 'whole');
+  assert.equal(CEPSTRUM_DEFAULTS.scope, 'whole');
+  assert.deepEqual(span(SPECTRUM_DEFAULTS), [[0, 1000]]);
+  assert.deepEqual(span({ scope: 'selection' }), [[100, 300]]);
+  assert.deepEqual(span({ scope: 'selection' }, { ...f, sel: null }), [[0, 1000]]);
+  assert.deepEqual(span({ scope: 'ranges', ranges: ['R1'] }), [[100, 200]]);
+  assert.deepEqual(span({ scope: 'ranges', ranges: ['gone'] }), [[0, 1000]]);
+  assert.equal(scopeOf({ scope: 'sel' }), 'whole');
+  assert.deepEqual(span({ scope: 'sel' }), [[0, 1000]]);
+  assert.deepEqual(span({}), [[0, 1000]]);
+  assert.deepEqual(spectrumScopes(null, SPECTRUM_DEFAULTS), []);
+}
+
+console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum; scopes');

@@ -4,7 +4,7 @@
      stretch as a bar with every frame's start ticked (to scale; when they are too many to tell apart, the bar is
      filled); then in words: window, frame length and resolution, overlap and hop, frames averaged. -->
 <script>
-  let { n, window = 0, overlap = 0.5, len, rate } = $props(); // len: samples analysed (the selection, else the sound)
+  let { n, window = 0, overlap = 0.5, len, rate } = $props(); // len: samples analysed (the sound, or the selection: the settings' scope)
 
   const SHAPES = {
     0: (t) => 0.5 - 0.5 * Math.cos(2 * Math.PI * t),

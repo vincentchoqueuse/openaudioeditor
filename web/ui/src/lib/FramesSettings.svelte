@@ -1,10 +1,10 @@
 <!-- FramesSettings.svelte — what the spectrum and the cepstrum share, as rows of their settings: what is analysed
-     (On: the selection, else the whole sound; the whole sound; interval markers, ticked by name), the frame (its
+     (On: the whole sound, at first; the selection; interval markers, ticked by name), the frame (its
      bin width), the window, the overlap of the frames, and the channel of a stereo sound. -->
 <script>
   import { session as s } from './session.svelte.js';
   import Seg from './Seg.svelte';
-  import { SCOPES, FRAMES, SPECTRUM_WINDOWS, CHANNELS, OVERLAPS } from './reps.js';
+  import { SCOPES, scopeOf, FRAMES, SPECTRUM_WINDOWS, CHANNELS, OVERLAPS } from './reps.js';
 
   let { r } = $props();
   const f = $derived(s.file);
@@ -12,11 +12,11 @@
 </script>
 
 <div class="ptable">
-  <div class="param" title="What is analysed: the selection (else the whole sound), the whole sound, or interval markers — one curve each, to compare them on the same axes">
+  <div class="param" title="What is analysed: the whole sound, the selection, or interval markers — one curve each, to compare them on the same axes">
     <span class="label">On</span>
-    <div class="cell"><Seg wide items={SCOPES} value={r.scope ?? 'sel'} onpick={(id) => (r.scope = id)} label="Analysed" /></div>
+    <div class="cell"><Seg wide items={SCOPES} value={scopeOf(r)} onpick={(id) => (r.scope = id)} label="Analysed" /></div>
   </div>
-  {#if (r.scope ?? 'sel') === 'ranges'}
+  {#if scopeOf(r) === 'ranges'}
     {@const rs = (f?.markers ?? []).filter((m) => m.kind === 'range')}
     <div class="param ranges">
       <span class="label">Intervals</span>

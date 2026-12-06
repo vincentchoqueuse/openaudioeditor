@@ -1,9 +1,9 @@
-<!-- Spectrum.svelte — the Fourier spectrum as processed, of what its settings say (opts.scope): the selection, else
-     the whole sound (sel, at first); the whole sound; or interval markers (ranges: one curve each, in its colour,
+<!-- Spectrum.svelte — the Fourier spectrum as processed, of what its settings say (opts.scope): the whole sound
+     (at first); the selection; or interval markers (ranges: one curve each, in its colour,
      named in a legend, to compare them on the same axes). A Welch average (analysis.wasm, frame and window from the
      settings) on a log frequency axis, read by hovering (every curve's level), with the strongest peaks of the
      first curve named in Hz and notes underneath (how its frames are laid is drawn in its settings). With lines on (opts.lines: root-MUSIC or ESPRIT), the
-     subspace model of the selection's centre is drawn over it: the MUSIC pseudospectrum (dashed, its peak at the
+     subspace model of the analysed part's centre is drawn over it: the MUSIC pseudospectrum (dashed, its peak at the
      strongest line's level) and each line as a marker: a line down the plot at its frequency, a dot at its level.
      Hovered, a line is read in the corner (frequency, note, level, the decay time from ESPRIT's damping); under the
      plot, one line says what the model found, in place of the peaks. -->
@@ -22,7 +22,7 @@
   const linesOn = $derived((opts.lines ?? 'off') !== 'off');
   const dpr = DPR;
   let H = $state(0); // the plot's height (CSS px), from its box
-  // what is analysed: one stretch (the selection or the whole), or each interval marker chosen (its own curve)
+  // what is analysed: one stretch (the whole sound or the selection), or each interval marker chosen (its own curve)
   const scopes = $derived(spectrumScopes(f, opts));
   const range = $derived(scopes[0] ? [scopes[0].a, scopes[0].b] : null);
   const n = $derived(opts.n);

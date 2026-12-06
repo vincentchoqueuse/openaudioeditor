@@ -1,5 +1,5 @@
-<!-- Cepstrum.svelte — the real cepstrum of what its settings say (opts.scope: the selection, else the whole sound; the
-     whole sound; interval markers, one curve each in its colour): the inverse transform of the log of the Welch
+<!-- Cepstrum.svelte — the real cepstrum of what its settings say (opts.scope: the whole sound, the selection, or
+     interval markers, one curve each in its colour): the inverse transform of the log of the Welch
      spectrum's magnitude (analysis.wasm, frames as the spectrum's), on a quefrency axis in ms up to opts.qmax. A
      periodic sound peaks at its period: the strongest peak between 1 ms and 20 ms (1000 to 50 Hz) is named, with
      its F0 = 1 / q and note. Below 1 ms, the spectral envelope: drawn, left out of the vertical scale. Read by

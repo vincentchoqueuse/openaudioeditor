@@ -12,7 +12,7 @@
   import Spectrum from './Spectrum.svelte';
   import Cepstrum from './Cepstrum.svelte';
   import Icon from './Icon.svelte';
-  import { repName, repIcon } from './reps.js';
+  import { repName, repIcon, spectrumScopes } from './reps.js';
   import { secs } from './methods.js';
   import { fmtTime } from './timefmt.js';
 
@@ -89,7 +89,12 @@
     if (drag.to <= i && i < from) return w;
     return 0;
   }
-  const scope = $derived(f?.sel ? `selection, ${fmtTime(f.sel.b - f.sel.a, f.rate, s.unit)}` : 'whole file');
+  // what a spectrum or a cepstrum analyses, as its settings say: "whole file", "selection, 0:01.2", "2 intervals"
+  function scope(r) {
+    const sc = spectrumScopes(f, r);
+    if (sc.length > 1) return `${sc.length} intervals`;
+    return !sc[0] || sc[0].key === 'whole' ? 'whole file' : `${sc[0].key === 'sel' ? 'selection' : sc[0].name}, ${fmtTime(sc[0].b - sc[0].a, f.rate, s.unit)}`;
+  }
   function cost(x) {
     const st = s.repStatus[x.id] ?? {};
     if (st.tooHeavy) return `declined (≈ ${secs(st.fullMs)})`;
@@ -126,7 +131,7 @@
       {#if r}
         {#if notice(r)}<span class="meta small warn">{notice(r)}</span>{/if}
         <button class="ibtn" onclick={() => s.exportImage('view')} title="Save this view as an image (PNG), with its axes{r.kind === 'tf' ? ' and colour bar' : ''}" aria-label="Save {repName(r)} as an image"><Icon name="image" size={14} /></button>
-        <button class="ibtn" onclick={settings} title="Settings and other views{r.kind === 'tf' || r.kind === 'modes' ? ` · ${cost(r)}` : ` · ${scope}`}" aria-label="Settings of {repName(r)}"><Icon name="settings" size={14} /></button>
+        <button class="ibtn" onclick={settings} title="Settings and other views{r.kind === 'tf' || r.kind === 'modes' ? ` · ${cost(r)}` : ` · ${scope(r)}`}" aria-label="Settings of {repName(r)}"><Icon name="settings" size={14} /></button>
       {/if}
     </div>
     {#if s.shape}

@@ -418,8 +418,8 @@ just check      # everything that must pass before handing back:
 - **The Edit view stays sober**: the card, then one row of icon buttons (zoom, edits, history).
   No settings under the view: the effects and the analysis settings are in the side panel.
 - **Cursor readout** in the help line: time, frequency (Hz and note, e.g. `A4 +12 ct`).
-- **Analyse view**: the Welch spectrum of its scope (`opts.scope`, in its settings, **On**: the selection,
-  else the whole file — the default —; the whole file; or **Intervals**: the range markers ticked, by name
+- **Analyse view**: the Welch spectrum of its scope (`opts.scope`, in its settings, **On**: **All**, the
+  whole file — the default —; **Selection** (the whole file while there is none); or **Ranges**: the range markers ticked, by name
   in `opts.ranges`, one curve each in its colour with a legend drawn in the plot, the reading giving every
   curve's level, the peaks and the subspace lines of the first; `reps.js` `spectrumScopes`) — the scope is
   the spectrum's only, the time-frequency views show the whole time line — with its strongest peaks (the
@@ -695,8 +695,8 @@ key, a gear — never on screen by default.
     window and overlap; its settings open on a drawing of the frames, as the equalizer's on its
     curve — `SpectrumFrames`: the first frames with the window's shape and the hop, the stretch
     analysed with every frame's start, the frames averaged; its peaks in Hz and notes;
-    optionally the subspace lines: MUSIC, root-MUSIC, ESPRIT), of the selection, else the whole
-    file, as processed. Out of the box, under the waveform (the time): the spectrum and the
+    optionally the subspace lines: MUSIC, root-MUSIC, ESPRIT), of the whole file, or of the
+    selection, as processed. Out of the box, under the waveform (the time): the spectrum and the
     spectrogram; the others on demand. The list is remembered (`reps.js`, `localStorage`
     `oaeditor.views`; a remembered kind since removed is dropped). The palette adds one too.
 - **Busy** (`Busy.svelte`): once a request to the engine (or a run of code) has lasted 300 ms, a

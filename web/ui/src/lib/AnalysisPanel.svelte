@@ -67,7 +67,7 @@
             </div>
             <h3 class="sub">Lines (high resolution)</h3>
             <div class="ptable">
-              <div class="param" title="A model of sinusoids in white noise, fitted to the selection's central 16384 samples at most: its lines (frequency, level, decay) and the MUSIC pseudospectrum, drawn over the spectrum">
+              <div class="param" title="A model of sinusoids in white noise, fitted to the central 16384 samples, at most, of what is analysed: its lines (frequency, level, decay) and the MUSIC pseudospectrum, drawn over the spectrum">
                 <span class="label">Method</span>
                 <div class="cell"><Seg wide items={LINE_METHODS} value={r.lines ?? 'off'} onpick={(id) => (r.lines = id)} label="Lines" /></div>
               </div>
