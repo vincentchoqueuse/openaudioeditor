@@ -14,7 +14,7 @@
   import { fmtFreqTick, freqTicks } from './freqscale.js';
   import { densityOffset, dbRef, dbRefLong } from './units.js';
   import { spectrumScopes } from './reps.js';
-  import { DPR, prepare, markLine, markSpan, markTag, tagSize } from './draw.js';
+  import { DPR, prepare, markSpan, markTag, tagSize } from './draw.js';
   import { hitMarker, startDrag, dragTo } from './markertools.js';
 
   let { opts, height = '320px' } = $props(); // height: the whole view's, the plot taking what the list leaves
@@ -186,29 +186,25 @@
         if (on) { g.strokeStyle = col('--surface'); g.lineWidth = 1.5 * dpr; g.stroke(); g.strokeStyle = col('--warn'); }
       }
     }
-    // the frequency markers (a line) and bands (a tinted span), across the plot, named at the top
+    // the band markers (a tinted span), across the plot, named at the top
     g.font = `600 ${10 * dpr}px ${col('--mono')}`;
     for (const m of file.markers ?? []) {
       if (m.kind === 'band' && m.to > flo && m.at < fhi) {
         const x0 = xOf(Math.max(m.at, flo), fmax) * W;
         markSpan(g, m.color, true, x0, xOf(Math.min(m.to, fhi), fmax) * W, 0, Hh - B, dpr, 0.14);
         markTag(g, m.name, m.color, x0, 20 * dpr, dpr, m.id === s.markerFocus);
-      } else if (m.kind === 'freq' && m.at >= flo && m.at <= fhi) {
-        const x = xOf(m.at, fmax) * W;
-        markLine(g, m.color, true, x, 0, Hh - B, dpr);
-        markTag(g, m.name, m.color, Math.round(x), 20 * dpr, dpr, m.id === s.markerFocus);
       }
     }
     g.restore();
     if (hv) { g.fillStyle = col('--text'); g.fillRect(hv.x * dpr, 0, 1, Hh - B); }
   });
 
-  // ---- frequency markers on the spectrum (markertools.js): an end dragged, or one made with the tool in hand ----
+  // ---- band markers on the spectrum (markertools.js): an end dragged, or one made with the tool in hand ----
   let mdrag = null;
   const markerMap = () => {
     const fx = (hz) => xOf(Math.max(1e-9, hz), f.rate / 2) * w, lo = fv ? fv[0] : 0;
     // the name tags, at the top (a band's at its start in view)
-    return { fx, tag: (m) => ({ x: m.kind === 'band' ? fx(Math.max(m.at, lo)) : Math.round(fx(m.at)), y: 20, ...tagSize(m.name) }) };
+    return { fx, tag: (m) => ({ x: fx(Math.max(m.at, lo)), y: 20, ...tagSize(m.name) }) };
   };
   const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const hzAt = (e) => { const r = canvas.getBoundingClientRect(); return fqAt(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), f.rate / 2); };
@@ -218,7 +214,6 @@
     const tool = s.markerTool;
     if (hit) { mdrag = startDrag(hit.m, hit.part, 'x', hit.part === 'body' ? hzAt(e) : null, 1, f.rate / 2); s.markerFocus = hit.m.id; }
     else if (!tool) s.markerFocus = null;
-    else if (tool === 'freq') mdrag = { ...startDrag(s.addMarker('freq', hzAt(e)), 'at', 'x'), made: true };
     else if (tool === 'band') { const hz = hzAt(e); mdrag = { ...startDrag(s.addMarker('band', hz, null, hz * 1.0001, true), 'to', 'x'), made: true }; }
     else if (tool) { s.say('Time markers: on the waveform or a time-frequency view'); return; }
     if (mdrag) canvas.setPointerCapture(e.pointerId);
@@ -241,7 +236,7 @@
     if (mdrag) { dragTo(mdrag, hzAt(e)); }
     else if (f) {
       const hit = hitMarker(f.markers, ...at(e), markerMap());
-      canvas.style.cursor = hit ? (hit.part === 'body' ? 'move' : 'ew-resize') : s.markerTool === 'freq' || s.markerTool === 'band' ? 'crosshair' : '';
+      canvas.style.cursor = hit ? (hit.part === 'body' ? 'move' : 'ew-resize') : s.markerTool === 'band' ? 'crosshair' : '';
     }
     const r = canvas.getBoundingClientRect(), t = (e.clientX - r.left) / r.width;
     const fq = fqAt(t, f.rate / 2), k = Math.round((fq * n) / f.rate);
@@ -250,7 +245,7 @@
     let line = null, best = 6;
     if (sub) for (const l of shown) { const d = Math.abs(xOf(l.hz, f.rate / 2) * r.width - px); if (d <= best) { best = d; line = l; } }
     hover = { x: px, fq, line, db: spec?.x?.[k], all: curves.length > 1 ? curves.map((c) => ({ name: c.name, color: c.color, db: c.x[k] })) : null };
-    s.hoverFreq = fq; // a frequency marker (⇧M) goes there
+    s.hoverFreq = fq; // a band typed without values goes around it
   }
   const hz = (fq) => fmtFreq(fq, 3);
 </script>

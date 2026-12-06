@@ -13,7 +13,7 @@ WebAssembly, the interface Svelte; nothing is installed and no audio leaves your
   [tfr](tfr/README.md) library: spectrogram, reassigned spectrogram, synchrosqueezing, scalogram, the Cohen class
   (Wigner-Ville, Choi-Williams, Born-Jordan), the Hilbert-Huang spectrum, pitch and notes (pYIN).
 - **Sounds from anywhere**: audio files, tables and NumPy arrays, the microphone, or a formula in JavaScript.
-- **Markers** at a time, over an interval, at a frequency or over a band, exported as JSON.
+- **Markers** at a time, over an interval or over a band of frequencies, exported as JSON.
 - **Recipe**: every edit is recorded as JSON (Recipe view, export).
 - **Export** WAV (16/24-bit with dither, 32-bit float) and Opus (WebCodecs, Ogg muxed in Rust).
 

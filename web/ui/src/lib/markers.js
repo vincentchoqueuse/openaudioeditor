@@ -3,13 +3,14 @@
 // effect's part is, and which survive a change of rate. The session (session.svelte.js) keeps them per sound and
 // says what happened; MarkersPanel, Waveform and Spectrum show them. Tested by web/test_markers.mjs.
 //
-// A marker: { id, kind, at, to?, name, color }. kind: 'time' (at, s), 'range' (at → to, s: an interval of time),
-// 'freq' (at, Hz) or 'band' (at → to, Hz).
+// A marker: { id, kind, at, to?, name, color }. kind: 'time' (at, s), 'range' (at → to, s: an interval of time)
+// or 'band' (at → to, Hz: a band of frequencies). (A point frequency, 'freq', was a kind once: read from a file, it
+// is left out.)
 import { fmtTime, parseTime, parseFreq } from './timefmt.js';
 
-export const KINDS = ['time', 'range', 'freq', 'band'];
+export const KINDS = ['time', 'range', 'band'];
 export const COLORS = ['#e5484d', '#f5a524', '#30a46c', '#0091ff', '#8e4ec6', '#e93d82', '#12a594', '#8d8d8d'];
-const PREFIX = { time: 'T', range: 'R', freq: 'F', band: 'B' };
+const PREFIX = { time: 'T', range: 'R', band: 'B' };
 
 // a time (s) or a frequency (Hz); a pair (at → to) or a point
 export const isTime = (kind) => kind === 'time' || kind === 'range';
@@ -20,7 +21,7 @@ export const unitOf = (kind) => (isTime(kind) ? 's' : 'Hz');
 const EPS = 1e-6;
 export const sameSpan = (a0, b0, a1, b1) => Math.abs(a0 - a1) < EPS && Math.abs(b0 - b1) < EPS;
 
-// a new marker among `markers`: named `name`, else by its kind and rank (T1, R1, F1, B1…), coloured the next of the
+// a new marker among `markers`: named `name`, else by its kind and rank (T1, R1, B1…), coloured the next of the
 // palette. Throws when an interval does not end after it starts.
 export function newMarker(markers, id, kind, at, to = null, name = null) {
   if (!KINDS.includes(kind)) throw new Error(`No marker kind "${kind}"`);
@@ -43,13 +44,13 @@ export function readValue(text, kind, rate, unit = 'time') {
   return Number.isFinite(hz) && hz >= 0 && hz <= rate / 2 ? hz : NaN;
 }
 
-// where a marker is, in words: "0:01.250", "0:01.000 – 0:02.000", "3000 Hz", "500 – 1000 Hz" (times at `rate`, in
+// where a marker is, in words: "0:01.250", "0:01.000 – 0:02.000", "500 – 1000 Hz" (times at `rate`, in
 // `unit`: 'time' or 'samples')
 export function markerText(m, rate, unit = 'time') {
   const t = (x) => fmtTime(Math.round(x * rate), rate, unit), hz = (x) => `${+x.toPrecision(5)}`;
   if (m.kind === 'time') return t(m.at);
   if (m.kind === 'range') return `${t(m.at)} – ${t(m.to)}`;
-  return m.kind === 'freq' ? `${hz(m.at)} Hz` : `${hz(m.at)} – ${hz(m.to)} Hz`;
+  return `${hz(m.at)} – ${hz(m.to)} Hz`;
 }
 
 // the interval marker whose times are [a, b] (an effect's part), if any
@@ -75,7 +76,7 @@ export function readMarkers(list, nextId, after = 0) {
     });
 }
 
-// the markers that still mean something at sample rate `rate`: the frequencies below its Nyquist (a band cut there)
+// the markers that still mean something at sample rate `rate`: the bands that start below its Nyquist (cut there)
 export function markersAtRate(markers, rate) {
   const ny = rate / 2;
   return markers.filter((m) => isTime(m.kind) || m.at < ny).map((m) => (m.kind === 'band' ? { ...m, to: Math.min(m.to, ny) } : { ...m }));

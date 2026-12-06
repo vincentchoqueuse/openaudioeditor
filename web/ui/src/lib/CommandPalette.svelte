@@ -30,7 +30,7 @@
     if (scope) return items.filter((x) => x.group === scope);
     const c = commands(s, onopen), group = (g, list) => list.map((x) => ({ ...x, group: g }));
     items.push(
-      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.learn, c.lasso, c.markerT, c.markerF, c.source, c.process, c.view, c.markers]),
+      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.learn, c.lasso, c.markerT, c.source, c.process, c.view, c.markers]),
       ...group('file', [c.open, c.newFormula, c.editFormula, c.record, c.wav24, c.wav16, c.wav32, c.opus128, c.opus64, c.imageWave, c.imageView, c.exportMarkers, c.recipe, c.showRecipe, c.close]),
       ...group('action', [c.code, c.settings, c.unit, c.theme, c.shortcuts]),
     );

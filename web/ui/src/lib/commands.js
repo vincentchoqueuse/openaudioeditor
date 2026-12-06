@@ -46,7 +46,6 @@ export function commands(s, open) {
     imageWave: { label: 'Image of the waveform (PNG)', menu: 'Image of the waveform (.png)', icon: 'download', run: () => s.exportImage('wave'), disabled: noFile },
     imageView: { label: 'Image of the view shown (PNG): with its axes and colour bar', menu: 'Image of the view shown (.png)', icon: 'download', run: () => s.exportImage('view'), disabled: noFile || !s.activeRep },
     markerT: { label: 'Marker at the cursor, or the selection as an interval', icon: 'marker', kbd: 'M', run: () => s.addMarker('time'), disabled: noFile },
-    markerF: { label: 'Frequency marker (at the frequency pointed, else 1 kHz)', icon: 'marker', kbd: '⇧M', run: () => s.addMarker('freq'), disabled: noFile },
     exportMarkers: { label: 'Export the markers (JSON)', menu: 'Markers (.json)', icon: 'download', run: s.exportMarkers, disabled: !s.file?.markers?.length },
     markers: { label: 'Markers (the panel on the right)', icon: 'marker', kbd: 'K', run: () => (s.stage = 'markers') },
     newFormula: { label: 'New sound from code', menu: 'New sound from code', kbd: '', icon: 'code', run: () => s.openFormula(null, true) },

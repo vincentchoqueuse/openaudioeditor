@@ -174,7 +174,7 @@ class Session {
 
   // ---- markers (markers.js; MarkersPanel): per sound, named and coloured, drawn on the views ----
   // An interval can be what an effect learns from (the Denoise's noise sample) and what the Spectrum analyses.
-  hoverFreq = null; // the frequency under the pointer on a time-frequency view or the spectrum (a frequency marker goes there)
+  hoverFreq = null; // the frequency under the pointer on a time-frequency view or the spectrum (a band added without values goes around it)
   // the marker tools beside the views (MarkerTools, markertools.js): the tool in hand (null: Select; else the kind of
   // marker a click or a drag adds) and the marker last picked on a view or in the list (highlighted in both)
   markerTool = $state(null);
@@ -184,8 +184,8 @@ class Session {
   #markerId = 1;
   #nextMarkerId = () => this.#markerId++;
 
-  // a marker: `at` (and `to` for an interval; by default the cursor or the selection, the frequency under the
-  // pointer, an octave around it for a band), named `name` (by default T1, R1, F1, B1…); M on a selection: an interval
+  // a marker: `at` (and `to` for an interval; by default the cursor or the selection; for a band, half an octave
+  // around the frequency under the pointer), named `name` (by default T1, R1, B1…); M on a selection: an interval
   addMarker = (kind = 'time', at = null, name = null, to = null, quiet = false) => {
     const f = this.file;
     if (!f) return null;
@@ -194,7 +194,7 @@ class Session {
     if (at == null) {
       if (kind === 'time') at = f.cursor / f.rate;
       else if (kind === 'range') { if (!f.sel) return this.say('Select the interval first', 'error'), null; at = f.sel.a / f.rate; to = f.sel.b / f.rate; }
-      else { at = this.hoverFreq ?? Math.min(1000, f.rate / 4); if (kind === 'band') { to = Math.min(f.rate / 2, at * Math.SQRT2); at /= Math.SQRT2; } }
+      else { at = this.hoverFreq ?? Math.min(1000, f.rate / 4); to = Math.min(f.rate / 2, at * Math.SQRT2); at /= Math.SQRT2; }
     }
     let m;
     try { m = newMarker(f.markers, this.#nextMarkerId(), kind, at, to, name); } catch (e) { return this.say(e.message, 'error'), null; }

@@ -368,7 +368,7 @@
     }
 
     // the markers: a time across the view (its name in a flag at the top), an interval as a tinted band (named at the
-    // bottom), a frequency or a band of them across a time-frequency view
+    // bottom), a band of frequencies across a time-frequency view
     if (mode !== 'modes' && file.markers?.length) {
       g.font = `600 ${10 * dpr}px ${c.getPropertyValue('--mono')}`;
       const b = mode === 'spectro' && opts ? bounds(opts, file.rate, file.band) : null;
@@ -384,17 +384,12 @@
           if (x1 < 0 || x0 > W) continue;
           markSpan(g, m.color, true, x0, x1, top, area, dpr);
           markTag(g, m.name, m.color, Math.max(x0, 0), top + area - 14 * dpr, dpr, m.id === s.markerFocus); // named at the bottom: the top is the times'
-        } else if (b && (m.kind === 'band' ? m.to >= b.fmin && m.at <= b.fmax : m.at >= b.fmin && m.at <= b.fmax)) {
-          // a frequency, or a band of them, across a time-frequency view; named at the right
+        } else if (b && m.kind === 'band' && m.to >= b.fmin && m.at <= b.fmax) {
+          // a band of frequencies across a time-frequency view; named at the right
           const y = (fq) => top + area * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, fq)), opts.scale, b.fmin, b.fmax));
-          if (m.kind === 'band') {
-            const y0 = y(m.to);
-            markSpan(g, m.color, false, y0, y(m.at), 0, W, dpr, 0.18);
-            markTag(g, m.name, m.color, W - tagW(m) - 6 * dpr, y0, dpr, m.id === s.markerFocus);
-          } else {
-            markLine(g, m.color, false, y(m.at), 0, W, dpr);
-            markTag(g, m.name, m.color, W - tagW(m) - 6 * dpr, Math.round(y(m.at)) - 14 * dpr, dpr, m.id === s.markerFocus);
-          }
+          const y0 = y(m.to);
+          markSpan(g, m.color, false, y0, y(m.at), 0, W, dpr, 0.18);
+          markTag(g, m.name, m.color, W - tagW(m) - 6 * dpr, y0, dpr, m.id === s.markerFocus);
         }
       }
     }
@@ -504,13 +499,13 @@
     const tx = (sec) => edgeX(sec * f.rate), tf = mode === 'spectro' && opts;
     const b = tf ? bounds(opts, f.rate, f.band) : null;
     const fy = tf ? (hz) => RULER + (h - RULER) * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, hz)), opts.scale, b.fmin, b.fmax)) : undefined;
-    // the name tags, where draw() puts them: a time's at the top, an interval's at the bottom, a frequency's on the right
+    // the name tags, where draw() puts them: a time's at the top, an interval's at the bottom, a band's on the right
     const tag = (m) => {
       const { w: tw, h: th } = tagSize(m.name);
       if (m.kind === 'time') return { x: Math.round(tx(m.at)), y: RULER, w: tw, h: th };
       if (m.kind === 'range') return { x: Math.max(tx(m.at), 0), y: h - th, w: tw, h: th };
       if (!fy) return null;
-      return { x: pw - tw - 6, y: m.kind === 'band' ? fy(m.to) : Math.round(fy(m.at)) - th, w: tw, h: th };
+      return { x: pw - tw - 6, y: fy(m.to), w: tw, h: th };
     };
     return { tx, fy, tag };
   };
@@ -522,10 +517,9 @@
   // the tool in hand: a point marker where clicked (and dragged), an interval or a band drawn from there
   function makeMarker(tool, e) {
     const tf = mode === 'spectro' && opts;
-    if ((tool === 'freq' || tool === 'band') && !tf) { s.say('Frequency markers: on a time-frequency view or the spectrum'); return null; }
+    if (tool === 'band' && !tf) { s.say('Bands: on a time-frequency view or the spectrum'); return null; }
     if (tool === 'time') return startDrag(s.addMarker('time', secAt(e)), 'at', 'x');
     if (tool === 'range') { const t = secAt(e); return startDrag(s.addMarker('range', t, null, t + 1 / f.rate, true), 'to', 'x'); }
-    if (tool === 'freq') return startDrag(s.addMarker('freq', hzAt(e)), 'at', 'y');
     const hz = hzAt(e);
     return startDrag(s.addMarker('band', hz, null, hz * 1.0001, true), 'to', 'y');
   }
@@ -561,7 +555,7 @@
     }
     const fr = frameAt(e), r = canvas.getBoundingClientRect();
     hover = { frame: fr, x: Math.min(1, (e.clientX - r.left) / pw), y: (e.clientY - r.top) / r.height };
-    // the frequency pointed, for a frequency marker (⇧M)
+    // the frequency pointed: where a band typed without values goes
     if (mode === 'spectro' && opts) {
       const yy = (e.clientY - r.top - RULER) / (r.height - RULER), b = bounds(opts, f.rate, f.band);
       s.hoverFreq = yy >= 0 && yy <= 1 ? freqAt(1 - yy, opts.scale, b.fmin, b.fmax) : null;

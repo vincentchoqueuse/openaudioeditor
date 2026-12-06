@@ -1,11 +1,10 @@
-<!-- MarkersPanel.svelte — the Markers tab of the panel on the right: marks on the sound, named and coloured, of four
+<!-- MarkersPanel.svelte — the Markers tab of the panel on the right: marks on the sound, named and coloured, of three
      kinds — a time, an interval of time (a range: what the Denoise learns its noise from, what the Spectrum can
-     analyse), a frequency, a band of frequencies — drawn on the views (times and ranges across the waveform and the
-     time-frequency views; frequencies and bands across the time-frequency views and the spectrum). All editable here:
+     analyse), a band of frequencies — drawn on the views (times and ranges across the waveform and the
+     time-frequency views; bands across the time-frequency views and the spectrum). All editable here:
      colour (a palette), name, place (times as the editor writes them, frequencies in Hz, 1.5k understood); go to
      (a time: the cursor there; a range: selected), remove. Added with their values typed (empty: the cursor, the
-     selection, the frequency pointed), or M (the cursor; on a selection, the interval) and ⇧M (the frequency under
-     the pointer). Kept with the sound and in its JSON (Code); exported alone as JSON, imported back. -->
+     selection, around the frequency pointed), or M (the cursor; on a selection, the interval). Kept with the sound and in its JSON (Code); exported alone as JSON, imported back. -->
 <script>
   import { session as s } from './session.svelte.js';
   import { fmtTime } from './timefmt.js';
@@ -14,7 +13,7 @@
   import Icon from './Icon.svelte';
 
   const f = $derived(s.file);
-  const KINDS = [{ id: 'time', label: 'Time', sym: 't' }, { id: 'range', label: 'Range', sym: 't↔' }, { id: 'freq', label: 'Freq.', sym: 'f' }, { id: 'band', label: 'Band', sym: 'f↕' }];
+  const KINDS = [{ id: 'time', label: 'Time', sym: 't' }, { id: 'range', label: 'Range', sym: 't↔' }, { id: 'band', label: 'Band', sym: 'f↕' }];
   const order = (k) => KINDS.findIndex((x) => x.id === k);
   const list = $derived(f?.markers ? [...f.markers].sort((a, b) => order(a.kind) - order(b.kind) || a.at - b.at) : []);
   let picking = $state(null); // the marker whose colour is being picked
@@ -64,13 +63,13 @@
     <div class="new">
       <div class="seg2" role="radiogroup" aria-label="Kind of marker">
         {#each KINDS as k}<button role="radio" aria-checked={kind === k.id} class:on={kind === k.id} onclick={() => { kind = k.id; bad = ''; }}
-          title={{ time: 'A time', range: 'An interval of time: a noise sample, a part to analyse', freq: 'A frequency', band: 'A band of frequencies' }[k.id]}>{k.label}</button>{/each}
+          title={{ time: 'A time', range: 'An interval of time: a noise sample, a part to analyse', band: 'A band of frequencies' }[k.id]}>{k.label}</button>{/each}
       </div>
       <div class="row">
         <input class="v mono" bind:value={v1} onkeydown={addKey} aria-label="Value of the new marker" placeholder={hint} title="Empty: the cursor, the selection or the frequency pointed" />
         {#if isPair(kind)}<input class="v mono" bind:value={v2} onkeydown={addKey} aria-label="End of the new marker" placeholder={hint2} />{/if}
         <input class="n" bind:value={nm} onkeydown={addKey} aria-label="Name of the new marker" placeholder="Name" spellcheck="false" />
-        <button class="primary addb" onclick={add} title="Add the marker (Enter). Or M at the cursor (on a selection: the interval), ⇧M at the frequency under the pointer">Add</button>
+        <button class="primary addb" onclick={add} title="Add the marker (Enter). Or M at the cursor (on a selection: the interval)">Add</button>
       </div>
       {#if bad}<p class="bad">{bad}</p>{/if}
     </div>
@@ -86,7 +85,7 @@
                 </span>
               {/if}
             </span>
-            <span class="kind" title={{ time: 'A time', range: 'An interval of time', freq: 'A frequency', band: 'A band' }[m.kind]}>{KINDS[order(m.kind)].sym}</span>
+            <span class="kind" title={{ time: 'A time', range: 'An interval of time', band: 'A band' }[m.kind]}>{KINDS[order(m.kind)].sym}</span>
             <input class="nm" value={m.name} onchange={(e) => (m.name = e.target.value)} onkeydown={enter} aria-label="Name" spellcheck="false" />
             {#key `${m.at}`}<input class="at mono" value={show(m)} onchange={(e) => place(m, 'at', e)} onkeydown={enter} aria-label={isPair(m.kind) ? 'Start' : isTime(m.kind) ? 'Time' : 'Frequency in Hz'} />{/key}
             {#if isPair(m.kind)}{#key `${m.to}`}<input class="at mono" value={show(m, m.to)} onchange={(e) => place(m, 'to', e)} onkeydown={enter} aria-label="End" />{/key}{/if}

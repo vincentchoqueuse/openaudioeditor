@@ -640,25 +640,24 @@ key, a gear — never on screen by default.
     the ceiling) is dragged sideways, the wheel over it sets the knee, the point at full scale is
     dragged up and down (the ratio). Every change is live; the changes of one
     effect in a row are one undo step. No Apply / Cancel.
-  - **Markers** (`MarkersPanel`): four kinds, per sound (`file.markers`: `{ id, kind, at, to?,
+  - **Markers** (`MarkersPanel`): three kinds, per sound (`file.markers`: `{ id, kind, at, to?,
     name, color }`, times in s, frequencies in Hz): **time** (a point), **range** (an interval of
-    time, `at`–`to`), **freq** (a frequency), **band** (`at`–`to` Hz). A row on top adds one
-    (Time / Range / Freq. / Band, its value — and its end for a pair —, a time as the editor
-    writes them, Hz with 1.5k understood; empty: the cursor, the selection, the frequency pointed
-    or an octave around it —, a name, T1/R1/F1/B1 by default; Add or Enter; a value out of range
+    time, `at`–`to`), **band** (`at`–`to` Hz; no point frequency marker: tried and removed). A row on top adds one
+    (Time / Range / Band, its value — and its end for a pair —, a time as the editor
+    writes them, Hz with 1.5k understood; empty: the cursor, the selection, half an octave around
+    the frequency pointed —, a name, T1/R1/B1 by default; Add or Enter; a value out of range
     is said). Each one's colour (a palette of eight), name, start and end are edited in place, go
     to (a time: the cursor there; a range: selected), remove. Export as JSON (`{ file, rate,
     markers: [{ kind, at, to?, unit: s | Hz, name, color }] }`; also in the Export menu and the
     palette) and import from such a file (added to the sound's). **M** adds a time marker at the
-    cursor, or a range over the selection when there is one; **⇧M** one at the frequency under
-    the pointer on a time-frequency view or the spectrum (`session.hoverFreq`; else 1 kHz). Drawn
+    cursor, or a range over the selection when there is one. Drawn
     on the views — a time across the waveform and the time-frequency views with a flag; a range
-    as a tinted band with its edges; a frequency across the time-frequency views and the
-    spectrum; a band as a tinted strip there — so on the images saved too. Kept in the project's
+    as a tinted band with its edges; a band as a tinted strip across the time-frequency views and
+    the spectrum — so on the images saved too. Kept in the project's
     JSON (Code view: `markers`), and applied back from it. Times stay where they are when the
     sound is edited (they are not moved by a cut).
     - **Marker tools** (`MarkerTools`, `markertools.js`): in the editor card's bar, left of
-      Before (Before always there, off without effects: the bar never moves): Select, Time, Interval, Frequency, Band (and the list, with its count). With a
+      Before (Before always there, off without effects: the bar never moves): Select, Time, Interval, Band (and the list, with its count). With a
       tool, a click adds a point marker, a drag draws an interval (on the waveform and the
       time-frequency views) or a band (on the time-frequency views — vertically — and the spectrum);
       an interval or a band drawn too narrow (10 ms, 1 %) is dropped. With any tool, a marker's end
@@ -867,7 +866,7 @@ key, a gear — never on screen by default.
 | `Home` / `End`          | Go to start / end                      |
 | `R`                     | Start / stop recording                 |
 | `O` / `P` / `V` / `K`   | Right panel: Source / Effects / View / Markers |
-| `M` / `⇧M`              | A marker at the cursor / at the frequency pointed |
+| `M`                     | A marker at the cursor (a selection: an interval) |
 | `B` (held)              | Before: no effect, heard and drawn     |
 | `C`                     | Loop on / off                          |
 | Alt-click an effect's eye | That effect alone (Escape ends)      |

@@ -1,6 +1,6 @@
 <!-- MarkerTools.svelte — the marker tools, in the editor's bar beside Before (as a drawing tool's): Select (the views' own
      gestures), then a tool per kind of marker — Time and Interval on the waveform and the time-frequency views,
-     Frequency and Band on the time-frequency views and the spectrum: a click adds one, a drag draws an interval or a
+     Band on the time-frequency views and the spectrum: a click adds a time, a drag draws an interval or a
      band (markertools.js). With any tool, a marker's end is dragged to move it. The markers are the session's, so
      the Markers tab follows (and the marker picked is outlined in both). A tool clicked again, or Escape: Select. -->
 <script>
@@ -12,7 +12,6 @@
   const tips = {
     time: 'Time marker: click on the waveform or a time-frequency view',
     range: 'Interval: drag across the waveform or a time-frequency view',
-    freq: 'Frequency marker: click on a time-frequency view or the spectrum',
     band: 'Band: drag across the frequencies of a time-frequency view or the spectrum',
   };
 </script>

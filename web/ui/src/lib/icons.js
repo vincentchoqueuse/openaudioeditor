@@ -42,7 +42,6 @@ export const ICONS = {
   cursor: { d: 'M4.5 2.5l8 6.2-3.6.6 2 4-1.6.8-2-4-2.8 2.4z' },
   mtime: { d: 'M5 14V2.5M5 2.5h6.5l-1.6 2 1.6 2H5' }, // a flag on a time
   mrange: { d: 'M3 2.5v11M13 2.5v11M3 8h10M5.5 6l-2.5 2 2.5 2M10.5 6l2.5 2-2.5 2' }, // two times and between
-  mfreq: { d: 'M1.5 10h13M10 10V3.5h4l-1.2 1.6L14 6.7h-4' }, // a flag on a frequency
   mband: { d: 'M1.5 4h13M1.5 12h13M8 5v6M6 7l2-2 2 2M6 9l2 2 2-2' }, // two frequencies and between
   wholefile: { d: 'M2 3v10M14 3v10M4.5 8h7M6 6l-2 2 2 2M10 6l2 2-2 2' },
   close: { d: 'M4 4l8 8M12 4l-8 8' },

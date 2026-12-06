@@ -10,15 +10,16 @@ const next = () => id++;
 const ms = [];
 ms.push(newMarker(ms, next(), 'time', 1.25));
 ms.push(newMarker(ms, next(), 'range', 0.5, 0.75));
-ms.push(newMarker(ms, next(), 'freq', 3000));
+ms.push(newMarker(ms, next(), 'band', 3000, 4000));
 ms.push(newMarker(ms, next(), 'band', 500, 1000, 'Voice'));
 ms.push(newMarker(ms, next(), 'time', 2));
-assert.deepEqual(ms.map((m) => m.name), ['T1', 'R1', 'F1', 'Voice', 'T2']);
+assert.deepEqual(ms.map((m) => m.name), ['T1', 'R1', 'B1', 'Voice', 'T2']);
 assert.deepEqual(ms.map((m) => m.color), COLORS.slice(0, 5));
 assert.ok(!('to' in ms[0]) && ms[1].to === 0.75);
 assert.throws(() => newMarker(ms, next(), 'range', 1, 1), /end after its start/);
 assert.throws(() => newMarker(ms, next(), 'point', 1), /No marker kind/);
-assert.ok(isTime('range') && !isTime('band') && isPair('band') && !isPair('freq'));
+assert.throws(() => newMarker(ms, next(), 'freq', 3000), /No marker kind/, 'a point frequency is no longer a kind');
+assert.ok(isTime('range') && !isTime('band') && isPair('band') && !isPair('time'));
 
 assert.equal(markerText(ms[0], 48000), '0:01.250');
 assert.equal(markerText(ms[1], 48000), '0:00.500 – 0:00.750');
@@ -32,7 +33,7 @@ assert.equal(rangeAt(undefined, 0, 1), null);
 
 // the file: sorted by kind then place, units said; read back the same
 const doc = markersDoc('take', 48000, ms);
-assert.deepEqual(doc.markers.map((m) => m.name), ['T1', 'T2', 'R1', 'F1', 'Voice']);
+assert.deepEqual(doc.markers.map((m) => m.name), ['T1', 'T2', 'R1', 'Voice', 'B1']);
 assert.deepEqual(doc.markers.map((m) => m.unit), ['s', 's', 's', 'Hz', 'Hz']);
 const back = readMarkers(JSON.parse(JSON.stringify(doc)).markers, next);
 assert.deepEqual(back.map(markerData), doc.markers);
@@ -43,7 +44,7 @@ const read = readMarkers([
   { kind: 'time', at: 1500, unit: 'ms', name: 'a' },
   { kind: 'range', at: 2, to: 1 },
   { kind: 'what', at: 1 },
-  { kind: 'freq', at: 'x' },
+  { kind: 'freq', at: 3000 },
   { kind: 'band', at: 100, to: 200, color: 'red' },
   null,
 ], next, 3);
@@ -51,20 +52,20 @@ assert.deepEqual(read.map((m) => [m.kind, m.at, m.to]), [['time', 1.5, undefined
 assert.equal(read[1].color, COLORS[4]);
 assert.equal(read[1].name, '');
 
-// at 16 kHz: frequencies past 8 kHz go, a band is cut there, times stay; copies, not the same objects
-const hi = [...ms, newMarker(ms, next(), 'freq', 9000), newMarker(ms, next(), 'band', 6000, 12000)];
+// at 16 kHz: a band past 8 kHz goes, one across it is cut there, times stay; copies, not the same objects
+const hi = [...ms, newMarker(ms, next(), 'band', 9000, 10000), newMarker(ms, next(), 'band', 6000, 12000)];
 const at16 = markersAtRate(hi, 16000);
-assert.deepEqual(at16.map((m) => m.name), ['T1', 'R1', 'F1', 'Voice', 'T2', 'B2']);
+assert.deepEqual(at16.map((m) => m.name), ['T1', 'R1', 'B1', 'Voice', 'T2', 'B3']);
 assert.equal(at16.at(-1).to, 8000);
 assert.ok(at16.every((m, i) => m !== hi[i]));
-assert.equal(KINDS.length, 4);
+assert.deepEqual(KINDS, ['time', 'range', 'band']);
 
 // values in the fields: typed and read back
 assert.equal(readValue(valueText('range', 1.5, 48000), 'range', 48000), 1.5);
 assert.equal(readValue('', 'time', 48000), null);
 assert.ok(Number.isNaN(readValue('abc', 'time', 48000)));
-assert.equal(readValue('1.5k', 'freq', 48000), 1500);
-assert.ok(Number.isNaN(readValue('30k', 'freq', 48000)), 'past Nyquist');
+assert.equal(readValue('1.5k', 'band', 48000), 1500);
+assert.ok(Number.isNaN(readValue('30k', 'band', 48000)), 'past Nyquist');
 assert.equal(valueText('band', 1234.5678901, 48000), '1234.57');
 
 // on a view: the name tag is a handle (a point: its time; a pair: all of it), else the nearest end

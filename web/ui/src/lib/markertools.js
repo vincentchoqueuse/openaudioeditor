@@ -13,7 +13,6 @@ export const TOOLS = [
   { id: null, label: 'Select', icon: 'cursor', key: '' },
   { id: 'time', label: 'Time marker', icon: 'mtime', key: '' },
   { id: 'range', label: 'Interval of time', icon: 'mrange', key: '' },
-  { id: 'freq', label: 'Frequency marker', icon: 'mfreq', key: '' },
   { id: 'band', label: 'Band of frequencies', icon: 'mband', key: '' },
 ];
 

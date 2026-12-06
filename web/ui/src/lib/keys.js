@@ -34,7 +34,7 @@ export const SHORTCUTS = [
   ['Alt + wheel', 'Zoom in Y: the amplitude of the waveform, the frequencies of a time-frequency view, the levels of the spectrum'],
   ['Home  End', 'Cursor to the start, the end'],
   ['O  P  V  K', 'The panel on the right: Source, Effects, View, Markers'],
-  ['M  ⇧M', 'A marker at the cursor (the selection: an interval); a frequency marker at the frequency under the pointer'],
+  ['M', 'A marker at the cursor (the selection: an interval)'],
   ['B (held)', 'Before: the sound with no effect, heard and drawn'],
   ['C', 'Loop: the selection, else the whole sound'],
   ['S', 'Spectral lasso: draw a shape on a time-frequency view, then attenuate or isolate it'],
