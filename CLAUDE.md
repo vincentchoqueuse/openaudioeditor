@@ -98,6 +98,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── README.md
 │   ├── test_wasm.mjs           # smoke test: the real .wasm under Node, through wasm-api.js
 │   ├── test_eq_curve.mjs       # the filters' drawn response (eqcurve.js) against the engine
+│   ├── test_dyn_curve.mjs      # the compressor's and limiter's drawn curve (dyncurve.js) against the engine
 │   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data, errors, links
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
@@ -186,7 +187,8 @@ just check      # everything that must pass before handing back:
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
   `web/test_eq_curve.mjs` checks the response drawn over the equalizer and the cuts
-  (`eqcurve.js`) against sines through the engine (within 1e-6 dB). `web/test_generator.mjs` runs
+  (`eqcurve.js`) against sines through the engine (within 1e-6 dB); `web/test_dyn_curve.mjs` the level
+  curve drawn over the compressor and the limiter (`dyncurve.js`) the same way (within 1e-3 dB). `web/test_generator.mjs` runs
   the formula worker under Node (every one of the synthetic data, the samples, the helpers, the
   errors and their lines, the limits, the link round trip). `web/test_units.mjs` checks the
   levels through the analysis module (a sinusoid of amplitude A at 20·log10 A; white noise's
@@ -357,8 +359,9 @@ just check      # everything that must pass before handing back:
   shape (tested to 1e-5). The stack's shapes are outlined on every time-frequency view with their gain.
 - **Subspace methods** (`tfr::subspace` over `tfr::linalg`): a stretch (no window) modelled as sinusoids in
   white noise. Only on the Spectrum (not as time-frequency views): it can add the lines of the selection's central 16384 samples
-  (`a_subspace`: root-MUSIC or ESPRIT, with the MUSIC pseudospectrum on a log grid), drawn as stems over the
-  Welch curve and listed (within 60 dB of the strongest; ESPRIT gives decay times). `SubspaceSettings.svelte`
+  (`a_subspace`: root-MUSIC or ESPRIT, with the MUSIC pseudospectrum on a log grid), drawn as markers over the
+  Welch curve (a line down the plot at each frequency, a dot at its level; within 60 dB of the strongest) and read by
+  pointing at one (frequency, note, level; ESPRIT gives decay times), not listed. `SubspaceSettings.svelte`
   holds the model's settings.
 - **Empirical modes** (`tfr::emd`, `analysis/src/modes.rs`): EMD (Rilling's criterion, fixed siftings or
   S-number), EEMD, improved CEEMDAN, seeded so a view is stable. The worker decomposes the visible range plus a
@@ -631,7 +634,11 @@ key, a gear — never on screen by default.
     computed by `eqcurve.js` with the engine's cookbook formulas): the whole curve, each band
     faint in its colour, a point per band — drag it (frequency sideways, gain up and down; a
     cut's point only sideways, at −3 dB), the wheel over the peak sets its Q, a double-click puts
-    a gain back to 0 dB; dimmed when the effect is off. Every change is live; the changes of one
+    a gain back to 0 dB; dimmed when the effect is off. The **compressor and the limiter** show
+    their level curve the same way (`DynamicsView`, `dyncurve.js`: the output level against the input
+    level over the diagonal of a sound left as it is, the knee tinted): the point at the threshold (or
+    the ceiling) is dragged sideways, the wheel over it sets the knee, the point at full scale is
+    dragged up and down (the ratio). Every change is live; the changes of one
     effect in a row are one undo step. No Apply / Cancel.
   - **Markers** (`MarkersPanel`): four kinds, per sound (`file.markers`: `{ id, kind, at, to?,
     name, color }`, times in s, frequencies in Hz): **time** (a point), **range** (an interval of
