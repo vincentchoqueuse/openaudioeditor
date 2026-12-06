@@ -23,10 +23,9 @@
     { id: 'pz', label: 'Z-plane' },
   ];
   let plot = $state('mag'), d = $state(null), error = $state(''), hover = $state(null);
-  const hatch = `hatch-${Math.random().toString(36).slice(2, 8)}`; // one pattern id per card
   const methods = $derived(params.find((q) => q.id === 'method')?.labels ?? []);
   const HINTS = {
-    mag: 'Gain as heard (zero-phase: an IIR\'s twice); hatched, what the template forbids.',
+    mag: 'Gain as heard (zero-phase: an IIR\'s twice); tinted, what the template forbids.',
     phase: 'Phase of one pass, unwrapped.',
     delay: 'Group delay of one pass, in samples.',
     impulse: 'Impulse response of one pass.',
@@ -141,18 +140,17 @@
       {#if plot === 'mag'}
         {@const twice = d.zeroPhase && d.kind === 'iir' ? 2 : 1}
         <!-- the template: no lower than the ripple in a passband, no higher than the attenuation in a stopband -->
-        <defs><pattern id={hatch} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" x1="0" y1="0" x2="0" y2="5" /></pattern></defs>
         {#each d.pass as [a, b]}
           {@const x0 = X(Math.max(a, F0))}
           {@const x1 = X(Math.min(b, F1))}
           {@const y = Y(-d.ripple * twice)}
-          <rect fill="url(#{hatch})" x={x0} width={Math.max(0, x1 - x0)} {y} height={Math.max(0, H - PY - y)} /><line class="edge" x1={x0} x2={x1} y1={y} y2={y} />
+          <rect class="forbid" x={x0} width={Math.max(0, x1 - x0)} {y} height={Math.max(0, H - PY - y)} /><line class="edge" x1={x0} x2={x1} y1={y} y2={y} />
         {/each}
         {#each d.stop as [a, b]}
           {@const x0 = X(Math.max(a, F0))}
           {@const x1 = X(Math.min(b, F1))}
           {@const y = Y(-d.atten * twice)}
-          <rect fill="url(#{hatch})" x={x0} width={Math.max(0, x1 - x0)} y={PY} height={Math.max(0, y - PY)} /><line class="edge" x1={x0} x2={x1} y1={y} y2={y} />
+          <rect class="forbid" x={x0} width={Math.max(0, x1 - x0)} y={PY} height={Math.max(0, y - PY)} /><line class="edge" x1={x0} x2={x1} y1={y} y2={y} />
         {/each}
       {/if}
       <path class="curve" d={path(plot === 'mag' ? resp.db : plot === 'phase' ? resp.phase : resp.delay)} />
@@ -174,7 +172,7 @@
   .axis { stroke: var(--line); }
   .tick { font-size: 8.5px; fill: var(--muted); font-family: var(--mono); }
   .curve { fill: none; stroke: var(--accent); stroke-width: 1.6; }
-  .hatch { stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 1; }
+  .forbid { fill: color-mix(in srgb, var(--muted) 16%, transparent); }
   .edge { stroke: var(--muted); stroke-width: 1.2; }
   .unit { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; }
   .zero { fill: none; stroke: var(--accent); stroke-width: 1.4; }
