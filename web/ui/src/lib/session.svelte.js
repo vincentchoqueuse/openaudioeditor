@@ -74,6 +74,7 @@ class Session {
   // what is heard and drawn, to compare: -1 the sound as processed, -2 before (every effect off), k effect k alone
   monitor = $state(-1);
   shortcutsOpen = $state(false);
+  linesList = $state(null); // the Spectrum's model lines as a table (LinesDialog), when open: { method, what, unit, decay, lines }
   recipeOpen = $state(false);
   dragging = $state(false);
   #rec = null;

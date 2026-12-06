@@ -19,6 +19,7 @@
   import SidePanel from './lib/SidePanel.svelte';
   import SignalList from './lib/SignalList.svelte';
   import ShortcutsDialog from './lib/ShortcutsDialog.svelte';
+  import LinesDialog from './lib/LinesDialog.svelte';
   import CommandPalette from './lib/CommandPalette.svelte';
   import MarkerBubble from './lib/MarkerBubble.svelte';
 
@@ -42,7 +43,8 @@
       if (s.shape) { s.shape = null; return; }
       if (s.lasso) { s.lasso = false; return; }
       if (s.markerTool) { s.markerTool = null; return; }
-      if (s.shortcutsOpen) s.shortcutsOpen = false;
+      if (s.linesList) s.linesList = null;
+      else if (s.shortcutsOpen) s.shortcutsOpen = false;
       else if (s.recipeOpen) s.recipeOpen = false;
       else if (s.monitor !== -1) s.setMonitor(-1);
       else if (f?.sel) f.sel = null;
@@ -108,6 +110,7 @@
     <Busy />
     {#if s.toast}<div class="toast {s.toast.kind}" role="status">{s.toast.text}</div>{/if}
     {#if s.shortcutsOpen}<ShortcutsDialog />{/if}
+    {#if s.linesList}<LinesDialog />{/if}
     {#if s.dataImport}<DataImport />{/if}
     {#if s.palette}<CommandPalette onopen={open} />{/if}
     <MarkerBubble />

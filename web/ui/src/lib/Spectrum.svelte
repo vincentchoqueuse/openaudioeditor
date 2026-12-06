@@ -6,7 +6,8 @@
      subspace model of the analysed part's centre is drawn over it: the MUSIC pseudospectrum (dashed, its peak at the
      strongest line's level) and each line as a marker: a line down the plot at its frequency, a dot at its level.
      Hovered, a line is read in the corner (frequency, note, level, the decay time from ESPRIT's damping); under the
-     plot, one line says what the model found, in place of the peaks. -->
+     plot, one line says what the model found, in place of the peaks, and List opens them all as a table
+     (LinesDialog). -->
 <script>
   import { session as s } from './session.svelte.js';
   import { noteName, fmtFreq } from './timefmt.js';
@@ -51,6 +52,15 @@
   // the lines worth reading: within 60 dB of the strongest (a model of noise finds lines in it too), 12 at most
   const shown = $derived(sub ? sub.lines.filter((l) => l.db > top - 60) : []);
   const lineName = $derived(opts.lines === 'esprit' ? 'ESPRIT' : 'root-MUSIC');
+  // the model's lines as a table (LinesDialog): every one, by frequency, as the plot reads them
+  function list() {
+    const order = (opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`;
+    s.linesList = {
+      method: lineName, unit, decay: opts.lines === 'esprit',
+      what: `${f.name} · ${sub.r / 2} sinusoid${sub.r === 2 ? '' : 's'}${order} · the central ${sub.n} samples of ${scopes[0]?.name ?? 'the sound'}`,
+      lines: [...sub.lines].sort((x, y) => x.hz - y.hz).map((l) => ({ hz: l.hz, level: l.db <= -239 ? null : D(l.db), tau: l.tau, faint: !shown.includes(l) })),
+    };
+  }
   const fmtTau = (t) => (!Number.isFinite(t) ? '∞' : t >= 1 ? `${t.toFixed(2)} s` : `${(t * 1000).toFixed(t < 0.01 ? 1 : 0)} ms`);
 
 
@@ -257,6 +267,7 @@
 {#if linesOn && sub}
   <div class="peaks" title="The model's lines within 60 dB of the strongest, as markers on the plot: point at one to read it">
     <span class="muted">{lineName} · {sub.r / 2} sinusoid{sub.r === 2 ? '' : 's'}{(opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`}{shown.length < sub.lines.length ? `, ${shown.length} within 60 dB` : ''} · {sub.n} samples · {Math.round(sub.ms)} ms</span>
+    <button class="btn ghost small list" onclick={list} disabled={!sub.lines.length} title="Every line of the model as a table: frequency, note, level{opts.lines === 'esprit' ? ', decay' : ''}">List</button>
   </div>
 {:else if peaks.length}
   <div class="peaks" title="The strongest peaks, interpolated between bins">
@@ -278,4 +289,5 @@
   .pk b { color: var(--text); font-weight: 600; }
   .readchip.line { color: var(--warn); }
   .readchip.line b { font-weight: 600; }
+  .list { margin-left: auto; height: 22px; padding: 0 9px; font-size: 11.5px; border-radius: 6px; }
 </style>

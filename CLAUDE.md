@@ -134,7 +134,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │                   Overview, AnalyseStack, Spectrum, SubspaceSettings, SidePanel, ProcessingStack,
 │                   FilterView, FilterDesign, AnalysisPanel, AnalysisSettings, EmdSettings, FormulaPanel, SourcePanel,
 │                   MarkersPanel, DataImport, SpectrumFrames, Busy,
-│                   CommandPalette, RecipeView, ShortcutsDialog, Param, Seg, Meter, Menu, Icon (.svelte)
+│                   CommandPalette, RecipeView, ShortcutsDialog, LinesDialog, Param, Seg, Meter, Menu, Icon (.svelte)
 └── .github/
     ├── workflows/ci.yml        # fmt, clippy, cargo test, wasm build, node smoke test, web build
     ├── workflows/pages.yml     # build + deploy to GitHub Pages
@@ -361,7 +361,8 @@ just check      # everything that must pass before handing back:
   white noise. Only on the Spectrum (not as time-frequency views): it can add the lines of the selection's central 16384 samples
   (`a_subspace`: root-MUSIC or ESPRIT, with the MUSIC pseudospectrum on a log grid), drawn as markers over the
   Welch curve (a line down the plot at each frequency, a dot at its level; within 60 dB of the strongest) and read by
-  pointing at one (frequency, note, level; ESPRIT gives decay times), not listed. `SubspaceSettings.svelte`
+  pointing at one (frequency, note, level; ESPRIT gives decay times); **List**, under the plot, opens them all as a
+  table (`LinesDialog`: every line by frequency, those not drawn dimmed; Copy: tab-separated). `SubspaceSettings.svelte`
   holds the model's settings.
 - **Empirical modes** (`tfr::emd`, `analysis/src/modes.rs`): EMD (Rilling's criterion, fixed siftings or
   S-number), EEMD, improved CEEMDAN, seeded so a view is stable. The worker decomposes the visible range plus a
