@@ -131,7 +131,7 @@
       {#if r}
         {#if notice(r)}<span class="meta small warn">{notice(r)}</span>{/if}
         <button class="ibtn" onclick={() => s.exportImage('view')} title="Save this view as an image (PNG), with its axes{r.kind === 'tf' ? ' and colour bar' : ''}" aria-label="Save {repName(r)} as an image"><Icon name="image" size={14} /></button>
-        <button class="ibtn" onclick={settings} title="Settings and other views{r.kind === 'tf' || r.kind === 'modes' ? ` · ${cost(r)}` : ` · ${scope(r)}`}" aria-label="Settings of {repName(r)}"><Icon name="settings" size={14} /></button>
+        <button class="ibtn" onclick={settings} title="Settings and other views{r.kind === 'tf' || r.kind === 'modes' || r.kind === 'inst' ? ` · ${cost(r)}` : ` · ${scope(r)}`}" aria-label="Settings of {repName(r)}"><Icon name="settings" size={14} /></button>
       {/if}
     </div>
     {#if s.shape}
@@ -152,6 +152,8 @@
           <Waveform mode="spectro" opts={r} height={VIEW_H} ruler={false} hint={false} onstatus={(st) => (s.repStatus[r.id] = st)} />
         {:else if r.kind === 'modes'}
           <Waveform mode="modes" opts={r} height={VIEW_H} ruler={false} hint={false} onstatus={(st) => (s.repStatus[r.id] = st)} />
+        {:else if r.kind === 'inst'}
+          <Waveform mode="inst" opts={r} height={VIEW_H} ruler={false} hint={false} onstatus={(st) => (s.repStatus[r.id] = st)} />
         {:else if r.kind === 'cepstrum'}
           <Cepstrum opts={r} height={VIEW_H} />
         {:else}

@@ -79,6 +79,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── cwt.rs              # Morlet CWT (per frame, frequency domain) + its synchrosqueezing
 │       ├── wvd.rs              # pseudo and smoothed pseudo Wigner-Ville
 │       ├── emd.rs              # EMD / EEMD / CEEMDAN, analytic signal, Hilbert-Huang spectrum
+│       ├── demod.rs            # one component's amplitude and frequency: analytic signal (a band), Teager-Kaiser (DESA-1)
 │       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes
 │       ├── pitch.rs            # pYIN (librosa's, to the bit) and the notes of its F0 path
 │       ├── linalg.rs           # symmetric eig (Householder + divide and conquer), eigvals (Hessenberg + Francis QR), roots, LU, QR
@@ -91,6 +92,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   └── src/
 │       ├── lib.rs              # a_tile (method, μ, window, axis…), a_spectrum
 │       ├── modes.rs            # a_emd, a_emd_work, a_emd_info, a_hht (the empirical modes)
+│       ├── inst.rs             # a_inst: a stretch demodulated, per screen column (the Instantaneous view)
 │       ├── subspace.rs         # a_subspace (the Spectrum's lines), tile p packing (m + 256 × order code)
 │       ├── pitch.rs            # a_pyin: the F0 path and notes of a stretch
 │       └── spectrum.rs         # Welch-averaged magnitude spectrum
@@ -132,7 +134,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │               │   responses and exports), clipboard.js
 │               └── TopBar, SignalList, ViewTitle, EditView, CodeView, CodeEditor, Waveform,
 │                   Overview, AnalyseStack, Spectrum, SubspaceSettings, SidePanel, ProcessingStack,
-│                   FilterView, FilterDesign, AnalysisPanel, AnalysisSettings, EmdSettings, FormulaPanel, SourcePanel,
+│                   FilterView, FilterDesign, AnalysisPanel, AnalysisSettings, EmdSettings, InstSettings, FormulaPanel, SourcePanel,
 │                   MarkersPanel, DataImport, SpectrumFrames, Busy,
 │                   CommandPalette, RecipeView, ShortcutsDialog, LinesDialog, Param, Seg, Meter, Menu, Icon (.svelte)
 └── .github/
@@ -182,7 +184,7 @@ just check      # everything that must pass before handing back:
     `w_load` (an opened file: not an edit), `w_insert`, `w_set_effect`, `w_remove_op`, `w_set_crop`, `w_set_monitor`, `w_base_peaks`, `w_loudness`, `w_len`, `w_info`, `w_recipe`, `w_peaks`, `w_render`, `w_columns`, `w_signal` (one signal of the channels: mix, side or one; the spectrum's input),
     `w_copy/cut/paste/delete/trim`, `w_effect`, `w_undo/redo`, `w_gc`, `w_export_wav`,
     `w_render48k`, `w_resampled` (a range as processed, at another rate, as a new source; ABI 3), `w_ogg_begin/packet/finish`; `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
-    `a_hht`.
+    `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -371,6 +373,16 @@ just check      # everything that must pass before handing back:
   against its own budgets (fast 0.6 s / balanced 2.5 s / patient 10 s). The **Empirical modes** effect
   (`effects.rs`, `modes`) keeps the modes toggled on (a `mask` parameter: one bit per mode, 10+ and the trend;
   shown as chips by `Param.svelte`).
+- **Instantaneous amplitude and frequency** (`tfr::demod`, `analysis/src/inst.rs`, the **Instantaneous** view): one
+  component demodulated, x(n) ≈ a(n) cos φ(n), by the analytic signal (Hilbert: |z| and the phase's step) or by the
+  Teager-Kaiser energy operator (DESA-1: five samples at a time, follows fast modulations, squares the noise). It
+  means something for one component at a time: **On** is the whole sound, or a **band** (lo–hi Hz, typed or taken
+  from a band marker; a raised-cosine band on the analytic signal's spectrum, its edges a tenth of its width). The
+  worker demodulates the visible range plus a tenth on each side (`a_inst`: per screen column the signal's min and
+  max, the amplitude's max, the frequency averaged weighted by the energy, none where the column is 80 dB under the
+  peak; declined past 4 M samples) and `Waveform mode="inst"` draws two lanes: the component inside its envelope,
+  then its frequency on a linear or log axis (the band's, else around the frequencies found), both scales in the
+  margin; the reading gives time, level, frequency and note.
 - **Pre-diagnosis**: every method has a cost formula in `cost.rs`. The worker converts it to ms
   with a speed measured per method on the machine, then reduces the columns or declines a tile
   over the budget (fast 120 ms / balanced 350 ms / precise 1.5 s). A new method needs its cost
@@ -690,7 +702,8 @@ key, a gear — never on screen by default.
     any time-frequency method (several at once, each with its own settings, to compare them),
     the **Intrinsic mode functions** (`Waveform mode="modes"`: one lane per mode, each scaled to
     its own peak, named with its mean frequency and share of the energy; settings in
-    `EmdSettings`, shared with the Hilbert-Huang spectrum), the **Spectrum** (Welch: frame,
+    `EmdSettings`, shared with the Hilbert-Huang spectrum), **Instantaneous** (`Waveform mode="inst"`: one
+    component's amplitude and frequency, by Hilbert or Teager-Kaiser; settings in `InstSettings`), the **Spectrum** (Welch: frame,
     window and overlap; its settings open on a drawing of the frames, as the equalizer's on its
     curve — `SpectrumFrames`: the first frames with the window's shape and the hop, the stretch
     analysed with every frame's start, the frames averaged; its peaks in Hz and notes;
@@ -936,6 +949,7 @@ key, a gear — never on screen by default.
   with per-method calibration and a budget in the viewer
 - [x] EMD, EEMD, CEEMDAN + Hilbert-Huang spectrum: the modes' lanes, the HHT as a method, the
   Empirical modes effect; validated against PyEMD to 1e-15
+- [x] Instantaneous amplitude and frequency of one component (a band): analytic signal, Teager-Kaiser (DESA-1)
 - [ ] CQT, other Cohen kernels, zeros
 - [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
 - [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr

@@ -13,6 +13,7 @@
   import SubspaceSettings from './SubspaceSettings.svelte';
   import SpectrumFrames from './SpectrumFrames.svelte';
   import FramesSettings from './FramesSettings.svelte';
+  import InstSettings from './InstSettings.svelte';
   import { spectrumScopes, QMAXES } from './reps.js';
   import { dbRef, dbRefLong } from './units.js';
   import { repName, repIcon, repSummary, addItems, LINE_METHODS } from './reps.js';
@@ -47,6 +48,8 @@
         <div class="item-body">
           {#if r.kind === 'tf' || r.kind === 'modes'}
             <AnalysisSettings sp={r} status={s.repStatus[r.id]} onreset={() => s.resetRep(r.id)} />
+          {:else if r.kind === 'inst'}
+            <InstSettings {r} />
           {:else if r.kind === 'cepstrum'}
             {#if f}{@const sc = spectrumScopes(f, r)[0]}<SpectrumFrames n={r.n} window={r.window} overlap={r.overlap ?? 0.5} rate={f.rate} len={Math.min(sc.b - sc.a, 48000 * 120)} />{/if}
             <FramesSettings {r} />

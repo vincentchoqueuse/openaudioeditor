@@ -182,4 +182,16 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.equal(readReps(null), null);
 }
 
-console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum; scopes; colormaps');
+// the Instantaneous view (reps.js): made with its defaults, remembered, summed up in a line
+{
+  const { newRep, readReps, repName, repSummary, INST_DEFAULTS, VIEWS_REV } = await import('./ui/src/lib/reps.js');
+  const r = newRep('inst');
+  assert.equal(r.kind, 'inst');
+  assert.deepEqual({ ...r, id: undefined, kind: undefined }, { ...INST_DEFAULTS, id: undefined, kind: undefined });
+  assert.equal(readReps([r], VIEWS_REV).length, 1);
+  assert.equal(repName(r), 'Instantaneous');
+  assert.equal(repSummary(r, 44100, 1), 'Hilbert · whole band');
+  assert.equal(repSummary({ ...r, demod: 1, lo: 200, hi: 2000 }, 44100, 1), 'Teager-Kaiser · 200 Hz – 2.00 kHz');
+}
+
+console.log('units ok: levels, density, ENBW, quantities; data: tables, NumPy; frequencies typed; wavelets; cepstrum; scopes; colormaps; the instantaneous view');

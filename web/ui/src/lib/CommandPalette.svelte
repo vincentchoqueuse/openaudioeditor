@@ -27,6 +27,7 @@
     for (const r of s.reps) items.push({ group: 'view', icon: repIcon(r), label: `Show ${repName(r)}`, hint: 'Representation', run: () => s.showRep(r.id), disabled: !f });
     for (const m of Object.values(METHODS)) items.push({ group: 'view', icon: 'analyse', label: `Add ${m.label}`, hint: 'Representation', run: () => s.addRep(m.id) });
     items.push({ group: 'view', icon: 'eq', label: 'Add Spectrum', hint: 'Representation', run: () => s.addRep('spectrum') });
+    items.push({ group: 'view', icon: 'modes', label: 'Add Instantaneous amplitude and frequency', hint: 'Representation', run: () => s.addRep('inst') });
     if (scope) return items.filter((x) => x.group === scope);
     const c = commands(s, onopen), group = (g, list) => list.map((x) => ({ ...x, group: g }));
     items.push(

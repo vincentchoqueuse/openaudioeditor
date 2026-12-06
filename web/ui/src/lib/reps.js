@@ -2,10 +2,12 @@
 // methods (each with its own settings), the Fourier spectrum and the cepstrum of the whole sound (or of the
 // selection, or of interval markers: their scope). A
 // representation is a plain object kept in the session's list (and remembered): { id, kind, ...its settings }.
+// The instantaneous view ('inst') demodulates one component: its amplitude and its frequency against time.
 // The empirical modes ('modes': one lane per mode) and the Hilbert-Huang spectrum (method 8) share the settings of the
 // decomposition (EMD_DEFAULTS).
 import { METHODS, FAMILIES, LENGTHS, WINDOW_NAMES, EMD_FAMILY, EMD_KINDS, ORDERS, PITCH_LOW, PITCH_HIGH, PITCH_DEFAULT, nearestNote, isHht, isPitch, isSpreadKernel, ms, waveletName } from './methods.js';
 import { SCALES } from './freqscale.js';
+import { fmtFreq } from './timefmt.js';
 
 // emd: 0 EMD, 1 EEMD, 2 CEEMDAN; sift: 0 Rilling's criterion, 1 fixed (siftK siftings), 2 S-number (siftK)
 export const EMD_DEFAULTS = Object.freeze({ emd: 0, sift: 1, siftK: 10, trials: 20, noise: 0.2, maxModes: 0 });
@@ -13,6 +15,11 @@ export const EMD_BUDGET = 2500;
 export const TF_DEFAULTS = Object.freeze({ win: 2048, scale: 1, floorDb: -100, topDb: -10, window: 0, cmap: 'theme', method: 0,
   omega0: 6, wavelet: 0, wparams: {}, sigma: 1, smooth: 256, budget: 350, chan: -1, subM: 32, order: 'mdl', sines: 4, pitchMin: PITCH_DEFAULT.min, pitchMax: PITCH_DEFAULT.max, pitchFrame: 2048,
   notes: true, ...EMD_DEFAULTS });
+// demod: 0 the analytic signal (Hilbert), 1 the Teager-Kaiser operator (DESA-1); the band kept, lo–hi Hz (hi 0:
+// the whole sound); scale: the frequency axis, 0 linear, 1 log
+export const INST_DEFAULTS = Object.freeze({ demod: 0, lo: 0, hi: 0, scale: 0, chan: -1 });
+export const DEMODS = [{ id: 0, label: 'Hilbert', title: 'The analytic signal (Gabor 1946): its modulus and its phase\'s slope. Global, robust to noise' },
+  { id: 1, label: 'Teager-Kaiser', title: 'The energy operator and its separation algorithm DESA-1 (Maragos, Kaiser & Quatieri 1993): five samples at a time, follows fast modulations, squares the noise' }];
 export const MODES_DEFAULTS = Object.freeze({ ...EMD_DEFAULTS, budget: EMD_BUDGET, chan: -1 });
 // lines: the high-resolution analysis drawn over the spectrum ('off', 'rootmusic' or 'esprit'), with its model
 export const SPECTRUM_DEFAULTS = Object.freeze({ n: 8192, window: 0, overlap: 0.5, density: false, scope: 'whole', ranges: [], chan: -1, lines: 'off', subM: 64, order: 'mdl', sines: 8 });
@@ -38,6 +45,7 @@ export function newRep(type) {
   if (type === 'spectrum') return { id: uid(), kind: 'spectrum', ...SPECTRUM_DEFAULTS };
   if (type === 'cepstrum') return { id: uid(), kind: 'cepstrum', ...CEPSTRUM_DEFAULTS };
   if (type === 'modes') return { id: uid(), kind: 'modes', ...MODES_DEFAULTS };
+  if (type === 'inst') return { id: uid(), kind: 'inst', ...INST_DEFAULTS };
   return { id: uid(), kind: 'tf', ...tfDefaults(type) };
 }
 
@@ -50,7 +58,7 @@ export const subSummary = (r) => `m ${r.subM ?? 32} · ${r.order === 'set' ? `${
 
 // the settings a representation comes back to (Reset)
 export const defaultsOf = (r) =>
-  r.kind === 'tf' ? tfDefaults(r.method) : r.kind === 'spectrum' ? { ...SPECTRUM_DEFAULTS } : r.kind === 'cepstrum' ? { ...CEPSTRUM_DEFAULTS } : r.kind === 'modes' ? { ...MODES_DEFAULTS } : {};
+  r.kind === 'tf' ? tfDefaults(r.method) : r.kind === 'spectrum' ? { ...SPECTRUM_DEFAULTS } : r.kind === 'cepstrum' ? { ...CEPSTRUM_DEFAULTS } : r.kind === 'modes' ? { ...MODES_DEFAULTS } : r.kind === 'inst' ? { ...INST_DEFAULTS } : {};
 
 // one line of a decomposition's settings: "CEEMDAN · 20 trials · 10 siftings"
 export function emdSummary(r) {
@@ -72,19 +80,21 @@ export function readReps(list, rev = 1) {
 }
 // the kinds still offered (a remembered list may hold one since removed: the levels; the subspace methods as
 // time-frequency views, now the spectrum's lines)
-export const knownRep = (r) => r && ((r.kind === 'tf' && r.method in METHODS) || ['modes', 'spectrum', 'cepstrum'].includes(r.kind));
+export const knownRep = (r) => r && ((r.kind === 'tf' && r.method in METHODS) || ['modes', 'inst', 'spectrum', 'cepstrum'].includes(r.kind));
 
 export function repName(r) {
   if (r.kind === 'spectrum') return 'Spectrum';
   if (r.kind === 'cepstrum') return 'Cepstrum';
   if (r.kind === 'modes') return 'Empirical modes';
+  if (r.kind === 'inst') return 'Instantaneous';
   return METHODS[r.method]?.label ?? 'Time-frequency';
 }
 
-export const repIcon = (r) => (r.kind === 'spectrum' || r.kind === 'cepstrum' ? 'eq' : r.kind === 'modes' || isHht(r.method) ? 'modes' : 'analyse');
+export const repIcon = (r) => (r.kind === 'spectrum' || r.kind === 'cepstrum' ? 'eq' : r.kind === 'modes' || r.kind === 'inst' || isHht(r.method) ? 'modes' : 'analyse');
 
 // one line of what a folded card is set to
 export function repSummary(r, rate, nch = 1) {
+  if (r.kind === 'inst') return [DEMODS.find((d) => d.id === (r.demod ?? 0))?.label, r.hi > 0 ? `${fmtFreq(r.lo)} – ${fmtFreq(r.hi)}` : 'whole band', chanName(r, nch)].filter(Boolean).join(' · ');
   if (r.kind === 'cepstrum') return [`${r.n} points`, SPECTRUM_WINDOWS.find((w) => w.id === r.window)?.label, `up to ${r.qmax ?? 25} ms`, chanName(r, nch)].filter(Boolean).join(' · ');
   if (r.kind === 'spectrum') return [`${r.n} points · ${(rate / r.n).toFixed(1)} Hz`, SPECTRUM_WINDOWS.find((w) => w.id === r.window)?.label, `${Math.round((r.overlap ?? 0.5) * 1000) / 10} %`,
     (r.lines ?? 'off') !== 'off' ? `${LINE_METHODS.find((l) => l.id === r.lines)?.label} ${subSummary(r)}` : '', chanName(r, nch)].filter(Boolean).join(' · ');
@@ -103,6 +113,8 @@ export const addItems = (add) => [
     ...(family === EMD_FAMILY ? [{ label: 'Intrinsic mode functions', run: () => add('modes') }] : []),
     ...ms.map((m) => ({ label: m.label, run: () => add(m.id) })),
   ]),
+  { heading: 'One component' },
+  { label: 'Instantaneous amplitude and frequency', run: () => add('inst') },
   { heading: 'Fourier' },
   { label: 'Spectrum', run: () => add('spectrum') },
   { label: 'Cepstrum', run: () => add('cepstrum') },

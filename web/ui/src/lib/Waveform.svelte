@@ -1,12 +1,13 @@
 <!-- Waveform.svelte — the editor's main canvas: a time ruler, then either the waveform (one lane per channel: min/max
      peaks from the engine's pyramid, the samples themselves once zoomed past one per pixel, clipped columns in red)
      or the spectrogram (tiles from analysis.wasm, coloured by the chosen map), or the empirical modes (one lane per
-     mode, each scaled to its own peak, named with its mean frequency and share of the energy). Over all: the selection, the cursor
+     mode, each scaled to its own peak, named with its mean frequency and share of the energy), or one component
+     demodulated ('inst': the signal inside its envelope, then its instantaneous frequency on an axis). Over all: the selection, the cursor
      and the playhead. Drag selects (its edges can be dragged), Shift+click extends, a click sets the cursor; the
      wheel scrolls, Ctrl / ⌘ + wheel (or a pinch) zooms around the pointer. The help line reads the pointer.
      Beyond the sound's ends, the parts of the file the crop leaves out, greyed (the file as opened, on the waveform);
      with `crop`, the crop's ends as two flags in the ruler (Start and End): they show the crop, set by a command.
-     Props: mode ('wave', or 'spectro' / 'modes' with opts: a representation's settings), height (CSS), ruler,
+     Props: mode ('wave', or 'spectro' / 'modes' / 'inst' with opts: a representation's settings), height (CSS), ruler,
      onstatus (what a tile cost), hint (the help line; else the reading floats over the corner), crop (the flags). -->
 <script>
   import { session as s } from './session.svelte.js';
@@ -59,6 +60,11 @@
           if (id !== req) return;
           onstatus?.({ ms: r.ms, fullMs: r.fullMs, tooHeavy: r.tooHeavy });
           data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch } : { kind: 'modes', pk: r.pk, bins: devW, lanes: r.lanes, start, span, nch: r.lanes.length };
+        } else if (md === 'inst') {
+          const r = await s.engine.call('inst', [pid, Math.floor(start), Math.ceil(start + span), devW, { ...o, ver: _ }]);
+          if (id !== req) return;
+          onstatus?.({ ms: r.ms, fullMs: r.fullMs, tooHeavy: r.tooHeavy });
+          data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch } : { kind: 'inst', v: r.v, bins: devW, ...instStats(r.v, devW), start, span, nch: 1 };
         } else if (span / devW >= 4) {
           const pk = await s.engine.call('peaks', [pid, Math.floor(start), Math.ceil(start + span), devW]);
           if (id === req) data = { kind: 'peaks', pk, bins: devW, start, span, nch };
@@ -247,7 +253,7 @@
       const sec = d.fullMs / 1000;
       g.fillText(`Too heavy at this zoom: about ${sec >= 10 ? sec.toFixed(0) : sec.toFixed(1)} s on this machine.`, W / 2, top + area / 2 - 10 * dpr);
       const emd = mode === 'modes' || opts?.method === 8;
-      g.fillText(emd ? 'Zoom in, take EMD or fewer trials, or raise the budget.' : 'Zoom in, shorten the window or the smoothing, or raise the budget.', W / 2, top + area / 2 + 10 * dpr);
+      g.fillText(mode === 'inst' ? 'Zoom in: the demodulation takes the whole stretch at once.' : emd ? 'Zoom in, take EMD or fewer trials, or raise the budget.' : 'Zoom in, shorten the window or the smoothing, or raise the budget.', W / 2, top + area / 2 + 10 * dpr);
       g.textAlign = 'start';
     } else if (d?.kind === 'tile') {
       const img = new ImageData(new Uint8ClampedArray(d.px.buffer), d.cols, d.rows);
@@ -272,6 +278,8 @@
       drawShapes(g, top, area, xOf, o, b, file.rate);
     } else if (d?.kind === 'modes') {
       drawModes(g, d, top, area, W, xOf, { accent, muted, line, faint, text, bg, font: c.getPropertyValue('--mono') });
+    } else if (d?.kind === 'inst') {
+      drawInst(g, d, top, area, W, xOf, { accent, muted, line, faint, text, bg, font: c.getPropertyValue('--mono') }, scale, file);
     } else if (d) {
       const lane = area / d.nch;
       for (let ch = 0; ch < d.nch; ch++) {
@@ -420,7 +428,7 @@
     g.textBaseline = 'middle';
     g.fillStyle = muted;
     for (const m of scale) {
-      g.fillRect(W, m.y, 4 * dpr, 1);
+      if (!m.unit) g.fillRect(W, m.y, 4 * dpr, 1);
       g.fillText(m.txt, W + 7 * dpr, Math.min(top + area - 6 * dpr, Math.max(top + 6 * dpr, m.y)));
     }
     if (mode === 'spectro' && opts && area > 80 * dpr) drawColourBar(g, W + 7 * dpr, top, area, { muted, line, text });
@@ -481,6 +489,106 @@
         g.fillStyle = col.text;
         g.fillText(label, 4 * dpr + pad, ly + h / 2);
       }
+    }
+  }
+
+  // ---- the instantaneous view: one component's amplitude and frequency ----
+  // what the lanes are scaled to: the component's peak, and the frequencies it takes (1st to 99th percentile of the
+  // columns that hold one, so a stray value does not flatten the curve)
+  function instStats(v, bins) {
+    let ref = 0;
+    const fq = [];
+    for (let j = 0; j < bins; j++) {
+      ref = Math.max(ref, Math.abs(v[4 * j]), Math.abs(v[4 * j + 1]));
+      if (Number.isFinite(v[4 * j + 3])) fq.push(v[4 * j + 3]);
+    }
+    fq.sort((a, b) => a - b);
+    const q = (p) => fq[Math.min(fq.length - 1, Math.floor(p * fq.length))];
+    return { ref, q: fq.length ? [q(0.01), q(0.99)] : null };
+  }
+  const INST_AMP = 0.38; // the share of the view's height the amplitude lane takes
+  // the frequency axis: the band demodulated, else around the frequencies found (a fifth more on each side, never
+  // narrower than 4 % of its centre), within 0 (1 Hz on a log axis) and Nyquist
+  function instAxis(d, o, rate) {
+    const ny = rate / 2, floor = o.scale === 1 ? 1 : 0;
+    let lo = floor, hi = ny;
+    if (o.hi > 0) { lo = o.lo; hi = o.hi; } else if (d.q) {
+      const c = (d.q[0] + d.q[1]) / 2, half = Math.max((d.q[1] - d.q[0]) * 0.7, c * 0.02, 2);
+      lo = c - half; hi = c + half;
+    }
+    lo = Math.max(floor, Math.min(lo, ny * 0.98)); hi = Math.min(ny, Math.max(hi, lo * 1.01 + 1e-3));
+    return { fmin: lo, fmax: hi, scale: o.scale === 1 ? 1 : 0 };
+  }
+  const fmtInstTick = (fq, span) => (span < 200 ? `${+fq.toFixed(span < 4 ? 1 : 0)}` : fmtFreqTick(fq));
+  function drawInst(g, d, top, area, W, xOf, col, marks, file) {
+    const shift = xOf(d.start), sx = (xOf(d.start + d.span) - shift) / d.bins, X = (j) => shift + (j + 0.5) * sx;
+    const hA = Math.round(area * INST_AMP), yF = top + hA, hF = area - hA;
+    // the component (faint) inside its envelope (a line on each side)
+    const mid = top + hA / 2, amp = (hA * 0.42) / (d.ref || 1);
+    g.save();
+    g.beginPath(); g.rect(0, top, W, hA); g.clip();
+    g.fillStyle = col.faint;
+    g.fillRect(0, Math.round(mid), W, 1);
+    g.fillStyle = col.accent;
+    g.globalAlpha = 0.4;
+    let pl = 0, ph = 0;
+    for (let j = 0; j < d.bins; j++) {
+      const lo0 = d.v[4 * j], hi0 = d.v[4 * j + 1], lo = j ? Math.min(lo0, ph) : lo0, hi = j ? Math.max(hi0, pl) : hi0;
+      pl = lo0; ph = hi0;
+      const y1 = mid - hi * amp, y2 = mid - lo * amp;
+      g.fillRect(shift + j * sx, y1, Math.max(1, sx), Math.max(1, y2 - y1));
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = col.text;
+    g.lineWidth = 1.25 * dpr;
+    g.lineJoin = 'round';
+    for (const side of [1, -1]) {
+      g.beginPath();
+      for (let j = 0; j < d.bins; j++) { const y = mid - side * d.v[4 * j + 2] * amp; if (j) g.lineTo(X(j), y); else g.moveTo(X(j), y); }
+      g.stroke();
+    }
+    g.restore();
+    if (d.ref > 0) marks.push({ y: Math.round(mid - d.ref * amp), txt: ampLabel(d.ref, file) }, { y: Math.round(mid), txt: '0' });
+    // the frequency: a curve on its axis, broken where the component is silent
+    g.fillStyle = col.line;
+    g.fillRect(0, yF, W, 1);
+    const ax = instAxis(d, opts, file.rate), yOf = (fq) => yF + hF * (1 - tAt(fq, ax.scale, ax.fmin, ax.fmax));
+    g.fillStyle = col.faint;
+    for (const fq of freqTicks(ax.scale, ax.fmin, ax.fmax, 5)) {
+      const y = Math.round(yOf(fq));
+      if (y < yF + 16 * dpr || y > yF + hF - 4 * dpr) continue;
+      g.fillRect(0, y, W, 1);
+      marks.push({ y, txt: fmtInstTick(fq, ax.fmax - ax.fmin) });
+    }
+    marks.push({ y: yF + 8 * dpr, txt: 'Hz', unit: true });
+    g.save();
+    g.beginPath(); g.rect(0, yF + 1, W, hF - 1); g.clip();
+    g.strokeStyle = col.accent;
+    g.lineWidth = 1.5 * dpr;
+    g.lineJoin = 'round';
+    g.beginPath();
+    let pen = false;
+    for (let j = 0; j < d.bins; j++) {
+      const fq = d.v[4 * j + 3];
+      if (!Number.isFinite(fq) || (ax.scale === 1 && fq <= 0)) { pen = false; continue; }
+      const y = yOf(fq);
+      if (pen) g.lineTo(X(j), y); else g.moveTo(X(j), y);
+      pen = true;
+    }
+    g.stroke();
+    g.restore();
+    // what each lane is, in its corner
+    g.font = `${10.5 * dpr}px ${col.font}`;
+    g.textBaseline = 'middle';
+    for (const [label, y0, room] of [['Amplitude', top, hA], ['Frequency', yF, hF]]) {
+      if (room < 22 * dpr) continue;
+      const tw = g.measureText(label).width, pad = 5 * dpr, hh = 15 * dpr, ly = y0 + 4 * dpr;
+      g.globalAlpha = 0.85;
+      g.fillStyle = col.bg;
+      g.fillRect(4 * dpr, ly, tw + 2 * pad, hh);
+      g.globalAlpha = 1;
+      g.fillStyle = col.muted;
+      g.fillText(label, 4 * dpr + pad, ly + hh / 2);
     }
   }
 
@@ -692,6 +800,12 @@
       if (d?.kind !== 'modes' || y < 0 || !d.lanes.length) return t;
       return `${t} · ${laneText(d, Math.min(d.lanes.length - 1, Math.floor(y * d.lanes.length)))} of the energy`;
     }
+    if (mode === 'inst') {
+      const d = data, j = d?.kind === 'inst' ? Math.floor(((hover.frame - d.start) / d.span) * d.bins) : -1;
+      if (j < 0 || j >= d.bins) return t;
+      const a = d.v[4 * j + 2], hz = d.v[4 * j + 3];
+      return [t, a > 0 ? `${(20 * Math.log10(a)).toFixed(1)} ${dbRef(f)}` : '', Number.isFinite(hz) ? `${hz < 1000 ? `${hz.toFixed(1)} Hz` : fmtFreq(hz, 3)} · ${noteName(hz)}` : ''].filter(Boolean).join(' · ');
+    }
     if (mode !== 'spectro') return `${t}`;
     const area = 1 - RULER / h, y = (hover.y - RULER / h) / area;
     if (y < 0) return t;
@@ -744,7 +858,7 @@
   {#if s.monitorLabel}<span class="monchip" style="top:{RULER + 6}px">{s.monitorLabel}</span>{/if}
   {#if !hint && readout}<span class="readchip mono">{readout}</span>{/if}
   {#if computing}<span class="computing mono" role="status"><span class="spin"></span>Computing…</span>{/if}
-  {#if f}<div class="gutter" style="top:{RULER}px;width:{GUTTER}px" title={mode === 'spectro' ? `Colour bar in ${dbRef(f)}: ${dbRefLong(f)}. Floor and top: in the view's settings` : mode === 'wave' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'} (Alt + wheel zooms it)` : ''}></div>{/if}
+  {#if f}<div class="gutter" style="top:{RULER}px;width:{GUTTER}px" title={mode === 'spectro' ? `Colour bar in ${dbRef(f)}: ${dbRefLong(f)}. Floor and top: in the view's settings` : mode === 'wave' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'} (Alt + wheel zooms it)` : mode === 'inst' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'}, over the frequency in Hz` : ''}></div>{/if}
 </div>
 {#if hint}<p class="hint readout" title="Drag selects · Shift+click extends · Wheel scrolls · Ctrl/⌘+wheel zooms · Alt+wheel zooms the amplitude">{readout || '\u00a0'}</p>{/if}
 
