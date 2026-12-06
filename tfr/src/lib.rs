@@ -11,6 +11,7 @@
 //! | [`cwt`]     | continuous wavelet transform (Morlet, Morse, Bump, Paul, Mexican hat), its synchrosqueezing |
 //! | [`wvd`]     | pseudo and smoothed pseudo Wigner-Ville distributions                                       |
 //! | [`emd`]     | empirical mode decomposition (EMD, EEMD, CEEMDAN) and the Hilbert spectrum of its modes     |
+//! | [`demod`]   | instantaneous amplitude and frequency of one component: analytic signal, Teager-Kaiser (DESA-1) |
 //! | [`pitch`]   | F0 by pYIN (probabilistic YIN, Viterbi-smoothed) and the notes it holds                       |
 //! | [`subspace`]| high-resolution lines: MUSIC pseudospectrum, root-MUSIC, ESPRIT, the order by MDL / AIC   |
 //! | [`tile`]    | any of them on a screen-sized [`grid`], for viewers; [`cost`] predicts the work beforehand  |
@@ -34,6 +35,7 @@
 pub mod complex;
 pub mod cost;
 pub mod cwt;
+pub mod demod;
 pub mod emd;
 pub mod fft;
 pub mod grid;

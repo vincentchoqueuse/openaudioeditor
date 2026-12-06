@@ -702,20 +702,7 @@ pub fn analytic(x: &[f64]) -> Vec<C64> {
 /// each sample, arg(z[n]·z̄[n−1]) and arg(z[n+1]·z̄[n]) (one step at the ends), as `np.gradient(np.unwrap(angle))`.
 /// Each step is unambiguous up to π, so up to Nyquist (a step over two samples would fold past a quarter of the rate).
 pub fn instantaneous(x: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    let z = analytic(x);
-    let n = z.len();
-    let amp = z.iter().map(|v| v.abs()).collect();
-    let step: Vec<f64> = z.windows(2).map(|w| (w[1] * w[0].conj()).arg()).collect();
-    let omega = (0..n)
-        .map(
-            |i| match (i.checked_sub(1).map(|p| step[p]), step.get(i).copied()) {
-                (Some(a), Some(b)) => 0.5 * (a + b),
-                (Some(a), None) | (None, Some(a)) => a,
-                (None, None) => 0.0,
-            },
-        )
-        .collect();
-    (amp, omega)
+    crate::demod::polar(&analytic(x))
 }
 
 /// The Hilbert spectrum of the modes on `grid`: each mode's instantaneous energy |z|² put in the cell of its time

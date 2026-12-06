@@ -70,6 +70,12 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   the next one. **CEEMDAN**, improved (Colominas, Schlotthauer & Torres, *Biomed. Signal Process. Control* 14,
   2014): mode k from the local means of the residue plus ε·std·E_k(noise), E_k the k-th EMD mode of each noise
   (its residue last), normalized by the std of its first. Noises seeded, or given (`ceemdan_with`, `eemd_with`).
+- **Demodulation of one component**, x(n) ≈ a(n) cos φ(n) (`demod`): by the analytic signal (Gabor, *J. IEE* 93,
+  1946; Ville 1948), a = |z| and ω the phase's step, optionally of a band only (`band_analytic`: a raised-cosine
+  band on the spectrum, its edges a tenth of its width); or by the Teager-Kaiser energy operator, Ψ[x](n) =
+  x(n)² − x(n−1)·x(n+1) (Kaiser, *ICASSP* 1990), and the energy separation algorithm DESA-1 (Maragos, Kaiser &
+  Quatieri, *IEEE Trans. Signal Process.* 41(10), 1993): local (five samples), exact for a sinusoid, undefined
+  where Ψ ≤ 0 (given as NaN).
 - **Hilbert-Huang spectrum**: each mode's analytic signal by FFT (over the next power of two, zero-padded), its
   amplitude |z| and frequency, the mean of the phase's steps before and after each sample (unambiguous up to
   Nyquist); |z|² put in the cell of (t, ω), averaged per column (a sinusoid of amplitude A reads A²).
