@@ -2,7 +2,13 @@
 // requests with promises, a timeout on start so a crash never hangs the page), runs the AudioContext at the open
 // file's sample rate (rebuilt when another rate is needed) with the player worklet → Out meter → listening volume →
 // speakers, decodes compressed files with decodeAudioData, and records the microphone or the system's sound through
-// the recorder worklet.
+// the recorder worklet. The analyses have threads of their own (analysis-worker.js): at the first view that needs
+// one, analysis.wasm is compiled once and a few workers are started, each joined to the engine worker by a port.
+
+// the requests that need analysis.wasm
+const ANALYSES = new Set(['tile', 'modes', 'inst', 'spectrum', 'cepstrum', 'subspace']);
+// how many analysis threads: the cores less two (the page, the engine and the sound keep theirs), 1 to 4
+const THREADS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 4) - 2));
 
 export class Engine {
   constructor() {
@@ -54,9 +60,28 @@ export class Engine {
     const id = this.next++;
     return new Promise((res, rej) => {
       this.pending.set(id, { res, rej, op, t0: performance.now() });
-      this.worker.postMessage({ id, op, args }, transfer);
+      const send = () => this.worker.postMessage({ id, op, args }, transfer);
+      if (ANALYSES.has(op)) this.analyses().then(send); else send();
       this.emit('busy', this.inFlight());
     });
+  }
+
+  // the analysis threads, started once: analysis.wasm compiled here and given to each, and to the engine worker
+  // with a port to each of them. If that fails the engine worker loads it itself and analyses there, as one thread.
+  analyses() {
+    return (this.analysing ??= (async () => {
+      try {
+        const module = await WebAssembly.compileStreaming(fetch('analysis.wasm'));
+        const ports = [];
+        this.threads = Array.from({ length: THREADS }, () => {
+          const w = new Worker('analysis-worker.js', { type: 'module' }), ch = new MessageChannel();
+          w.postMessage({ type: 'init', module, port: ch.port1 }, [ch.port1]);
+          ports.push(ch.port2);
+          return w;
+        });
+        this.worker.postMessage({ type: 'analysis', module, ports }, ports);
+      } catch { /* the engine worker's own way */ }
+    })());
   }
 
   // what the worker is doing: the requests not answered yet, { op, t0 } (one at a time is done, in order)

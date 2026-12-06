@@ -1,13 +1,17 @@
 // engine-worker.js — the engine thread: instantiates editor.wasm (compiled once by the page and posted here), owns
-// every PCM buffer, answers the page's requests ({id, op, args} → {id, ok, value | error}), lazily loads
-// analysis.wasm for the spectrogram and spectrum, feeds the player worklet through its own MessagePort (blocks of
-// audio kept about half a second ahead, no SharedArrayBuffer), and encodes Opus with WebCodecs.
-import { instantiate, Editor, Analysis, opusPacketSamples } from './wasm-api.js';
+// every PCM buffer, answers the page's requests ({id, op, args} → {id, ok, value | error}), feeds the player
+// worklet through its own MessagePort (blocks of audio kept about half a second ahead, no SharedArrayBuffer), and
+// encodes Opus with WebCodecs. The analyses (analysis.wasm) run in threads of their own (analysis-worker.js, started
+// by the page at the first view that needs one): this worker plans a job, cuts the samples it needs, and gives it
+// to one of them — a tile's columns shared between them all — so the sound is never kept waiting by a view.
+import { instantiate, Editor, Analysis, opusPacketSamples, tileHalo, tileParts, joinParts } from './wasm-api.js';
 
 let ed = null;
 let an = null, anLoading = null;
 const projects = new Map(); // pid → { rate, nch }
 
+// this worker's own instance of analysis.wasm: what a job will cost and need (cost, segment, the wavelet's reach,
+// a quick benchmark), and the analyses themselves when there is no analysis worker
 let anModule = null;
 async function analysis() {
   // the analysis keeps no state: after a panic a fresh instance takes over
@@ -21,14 +25,52 @@ async function analysis() {
   return anLoading;
 }
 
+// ---- the analysis workers ----
+// Each takes one job at a time; the others wait here, so a job a newer one replaces (the tile of a view scrolled
+// again) is dropped before it starts. run() → { value, ms (the job's own time), frames? }.
+const pool = []; // { port, job }
+const waiting = []; // { id, method, args, transfer, tag, res, rej }
+let jobs = 0;
+function pump() {
+  for (const w of pool) {
+    if (w.job || !waiting.length) continue;
+    w.job = waiting.shift();
+    w.port.postMessage({ id: w.job.id, method: w.job.method, args: w.job.args }, w.job.transfer);
+  }
+}
+async function run(method, args, transfer = [], tag = null) {
+  if (!pool.length) { // no thread of their own: here, as before
+    const A = await analysis(), t0 = performance.now(), value = A[method](...args);
+    return { value, ms: performance.now() - t0, frames: value?.frames };
+  }
+  return new Promise((res, rej) => {
+    waiting.push({ id: ++jobs, method, args, transfer, tag, res, rej });
+    pump();
+  });
+}
+// the waiting jobs of `tag` are no longer wanted
+function drop(tag) {
+  for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i].tag === tag) waiting.splice(i, 1)[0].rej(new Error('replaced by a newer request'));
+}
+function addWorker(port) {
+  const w = { port, job: null };
+  port.onmessage = ({ data }) => {
+    const job = w.job;
+    w.job = null;
+    if (job?.id === data.id) { if (data.ok) job.res(data); else job.rej(new Error(data.error)); }
+    pump();
+  };
+  pool.push(w);
+}
+
 // ---- playback: the worker renders, the worklet plays ----
 let port = null; // MessagePort to the player worklet
 let play = null; // { pid, pos, from, end, rate, loop }
 let queued = 0;
 let replace = false; // the next block replaces what the worklet holds (a change heard at once), crossfaded
 const BLOCK = 2048;
-// rendered ahead of the ear: a margin for the analyses this worker also runs (a tile can take 350 ms); a change of
-// the sound does not wait for it: rewind() renders again from where the ear is
+// rendered ahead of the ear: a margin for what this worker does besides (an effect rendered, a file opened); a
+// change of the sound does not wait for it: rewind() renders again from where the ear is
 const AHEAD = 0.5;
 
 function fill() {
@@ -159,7 +201,9 @@ const paint = (levels, lut) => {
   return px;
 };
 
-// levels through the page's colormap (256 RGBA as Uint32) → pixels, row 0 = top, ready for an ImageData
+// levels through the page's colormap (256 RGBA as Uint32) → pixels, row 0 = top, ready for an ImageData. The
+// columns are shared between the analysis workers (tileParts): the budget is the time the view waits, so with k
+// workers it holds about k times the columns. A view's tile still waiting when it asks for another is dropped.
 async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
   if (o.method === 8) return hhtTile(pid, a, b, cols, height, o, lut, budgetMs);
   if (o.method === 12) { // pitch and notes: a spectrogram under the F0 path
@@ -174,7 +218,10 @@ async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
   const key = speedKey(o);
   if (!speeds.has(key)) speeds.set(key, bench(A, method, p, len, Math.min(height, 200))); // first use: measure it
   const sp = speeds.get(key);
-  const fullMs = A.cost(method, p, len, cols, height, axis) / sp;
+  const k = Math.max(1, pool.length), partsOf = (n) => tileParts(n, k, tileHalo(method, len, (b - a) / n));
+  // the wait for n columns: the widest part's work (one thread's time: the cost over the speed)
+  const waitMs = (n) => (A.cost(method, p, len, n, height, axis) / sp) * (Math.max(...partsOf(n).map((q) => q.e1 - q.e0)) / n);
+  const fullMs = waitMs(cols);
   // a scalogram: the lowest frequency its wavelet fits in the frame for (Hz; the rows below stay empty)
   const lowHz = method === 4 || method === 5 ? (A.waveletReach(p) * rate) / (Math.PI * len) : undefined;
   let use = cols;
@@ -182,14 +229,22 @@ async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
     use = Math.floor(cols * budgetMs / fullMs);
     if (use < Math.min(48, cols)) return { tooHeavy: true, fullMs, cols, lowHz };
   }
-  const seg = A.segment(method, p, len);
+  const seg = A.segment(method, p, len), tag = `tile:${o.id ?? pid}`;
+  drop(tag);
   const frames = ed.columns(pid, a, b, use, seg, o.chan ?? -1);
+  const parts = partsOf(use), opts = { t0: a, t1: b, rate, height, ...axis, floorDb: o.floorDb, topDb: o.topDb, window: o.window, method, p };
   const t0 = performance.now();
-  const levels = A.tile(frames, use, len, { t0: a, t1: b, rate, height, ...axis, floorDb: o.floorDb, topDb: o.topDb, window: o.window, method, p });
+  const done = await Promise.all(parts.map((q) => {
+    const part = parts.length === 1 ? frames : frames.slice(q.e0 * seg, q.e1 * seg);
+    return run('tile', [part, q.e1 - q.e0, len, { ...opts, c0: q.e0, total: use }], [part.buffer], tag);
+  }));
   const ms = Math.max(0.1, performance.now() - t0);
-  const measured = A.cost(method, p, len, use, height, axis) / ms;
+  const levels = parts.length === 1 ? done[0].value : joinParts(parts, done.map((d) => d.value), use, height);
+  // the speed of one thread: the columns computed (the parts' margins too) over the threads' own time
+  const computed = parts.reduce((n, q) => n + q.e1 - q.e0, 0), work = Math.max(0.1, done.reduce((t, d) => t + d.ms, 0));
+  const measured = A.cost(method, p, len, computed, height, axis) / work;
   speeds.set(key, 0.6 * sp + 0.4 * measured);
-  return { px: paint(levels, lut), lv: levels, cols: use, rows: height, ms, fullMs, estMs: fullMs * use / cols, reduced: use < cols, lowHz };
+  return { px: paint(levels, lut), lv: levels, cols: use, rows: height, ms, fullMs, estMs: fullMs * use / cols, reduced: use < cols, lowHz, threads: parts.length };
 }
 
 // ---- pitch (pYIN) ----
@@ -198,7 +253,6 @@ async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
 let pyinMsPerUnit = 4e-6; // ms per frame × state, a first guess for WebAssembly
 let pitchKept = null;
 async function pitchOf(pid, a, b, o, budgetMs) {
-  const A = await analysis();
   const { rate } = projects.get(pid);
   const fmin = o.pitchMin ?? 65.41, fmax = Math.min(o.pitchMax ?? 2093, rate / 2), frame = o.pitchFrame ?? 2048, hop = frame / 4;
   const key = JSON.stringify([pid, o.ver ?? 0, a, b, o.chan ?? -1, fmin, fmax, frame]);
@@ -206,9 +260,8 @@ async function pitchOf(pid, a, b, o, budgetMs) {
   const frames = 1 + Math.floor((b - a) / hop), states = 2 * (Math.floor(120 * Math.log2(fmax / fmin)) + 1);
   const work = frames * states, estMs = work * pyinMsPerUnit;
   if (estMs > Math.max(budgetMs, 600) * 2) return { tooHeavy: true, estMs };
-  const t0 = performance.now();
-  const r = A.pyin(ed.signal(pid, a, b - a, o.chan ?? -1), rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)) });
-  const ms = performance.now() - t0;
+  const x = ed.signal(pid, a, b - a, o.chan ?? -1);
+  const { value: r, ms } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)) }], [x.buffer]);
   pyinMsPerUnit = 0.5 * pyinMsPerUnit + 0.5 * (ms / work);
   const value = { ...r, a0: a, hop, ms, fmin, fmax };
   pitchKept = { key, value };
@@ -221,6 +274,7 @@ async function pitchOf(pid, a, b, o, budgetMs) {
 // Its work is estimated beforehand (samples × siftings, timed on each run) and declined past the budget.
 let emdMsPerUnit = 3e-5; // ms per sample-sifting, a first guess for WebAssembly
 let kept = null; // { key, a0, n, rows, modes, ms, estMs }
+let sifting = null; // { key, promise }: the decomposition under way (the lanes and the spectrum may both ask for it)
 const emdOpts = (o) => ({ kind: o.emd ?? 0, sift: o.sift ?? 1, k: o.siftK ?? 10, maxModes: o.maxModes ?? 0, trials: o.trials ?? 20, noise: o.noise ?? 0.2 });
 
 async function decomposition(pid, a, b, o, budgetMs) {
@@ -233,22 +287,24 @@ async function decomposition(pid, a, b, o, budgetMs) {
   const work = A.emdWork(n, eo), estMs = work * emdMsPerUnit;
   if (n < 16) return { tooHeavy: false, rows: 0, n, a0, modes: new Float32Array(0), ms: 0, estMs };
   if (estMs > budgetMs) return { tooHeavy: true, fullMs: estMs };
-  const t0 = performance.now();
-  const { rows, modes } = A.emd(ed.signal(pid, a0, n, chan), eo);
-  const ms = performance.now() - t0;
-  emdMsPerUnit = 0.5 * emdMsPerUnit + 0.5 * (ms / work);
-  kept = { key, a0, n, rows, modes, ms, estMs };
-  return kept;
+  if (sifting?.key === key) return sifting.promise;
+  const x = ed.signal(pid, a0, n, chan);
+  const promise = run('emd', [x, eo], [x.buffer]).then(({ value, ms }) => {
+    emdMsPerUnit = 0.5 * emdMsPerUnit + 0.5 * (ms / work);
+    kept = { key, a0, n, rows: value.rows, modes: value.modes, ms, estMs };
+    return kept;
+  }).finally(() => { if (sifting?.key === key) sifting = null; });
+  sifting = { key, promise };
+  return promise;
 }
 
 // one lane per mode over [a, b): min / max per bin, each mode scaled to its own peak; and per mode its RMS and mean
 // instantaneous frequency (Hz) over [a, b)
 async function modes(pid, a, b, bins, o, budgetMs = 2500) {
-  const A = await analysis();
   const d = await decomposition(pid, a, b, o, budgetMs);
   if (d.tooHeavy) return d;
   const off = a - d.a0, len = Math.min(b, d.a0 + d.n) - a;
-  const info = d.rows ? A.emdInfo(d.modes, d.rows, d.n, off, len, projects.get(pid).rate) : [];
+  const info = d.rows ? (await run('emdInfo', [d.modes, d.rows, d.n, off, len, projects.get(pid).rate])).value : [];
   const pk = new Float32Array(d.rows * bins * 2), lanes = [];
   for (let r = 0; r < d.rows; r++) {
     const m = d.modes.subarray(r * d.n + off, r * d.n + off + len);
@@ -269,13 +325,12 @@ async function modes(pid, a, b, bins, o, budgetMs = 2500) {
 
 // the Hilbert-Huang spectrum: the modes' instantaneous energy at their instantaneous frequency, on the tile's grid
 async function hhtTile(pid, a, b, cols, height, o, lut, budgetMs) {
-  const A = await analysis();
   const d = await decomposition(pid, a, b, o, budgetMs);
   if (d.tooHeavy) return { tooHeavy: true, fullMs: d.fullMs, cols };
   const { rate } = projects.get(pid);
   const t0 = performance.now();
   const levels = d.rows > 1
-    ? A.hht(d.modes, d.rows - 1, d.n, d.a0, cols, { t0: a, t1: b, rate, height, fmin: o.fmin, fmax: o.fmax ?? rate / 2, scale: o.scale, floorDb: o.floorDb, topDb: o.topDb })
+    ? (await run('hht', [d.modes, d.rows - 1, d.n, d.a0, cols, { t0: a, t1: b, rate, height, fmin: o.fmin, fmax: o.fmax ?? rate / 2, scale: o.scale, floorDb: o.floorDb, topDb: o.topDb }])).value
     : new Uint8Array(cols * height);
   const ms = performance.now() - t0 + d.ms; // what the view costs: its decomposition (kept) and its drawing
   return { px: paint(levels, lut), lv: levels, cols, rows: height, ms, fullMs: ms, estMs: d.estMs, reduced: false };
@@ -289,7 +344,6 @@ async function hhtTile(pid, a, b, cols, height, o, lut, budgetMs) {
 const INST_MAX = 1 << 22;
 let instMsPerSample = 4e-5; // a first guess, timed on each run
 async function inst(pid, a, b, bins, o) {
-  const A = await analysis();
   const { rate } = projects.get(pid);
   const margin = Math.round((b - a) * 0.1), len = ed.len(pid);
   const a0 = Math.max(0, a - margin), n = Math.min(len, b + margin) - a0;
@@ -297,9 +351,8 @@ async function inst(pid, a, b, bins, o) {
   const estMs = n * instMsPerSample;
   if (n > INST_MAX) return { tooHeavy: true, fullMs: estMs };
   if (n < 8) return { v: new Float32Array(bins * 4).fill(NaN), bins, peak: 0, ms: 0 };
-  const t0 = performance.now();
-  const r = A.inst(ed.signal(pid, a0, n, o.chan ?? -1), { method: o.demod ?? 0, lo, hi: hi > lo ? hi : 0.5, off: a - a0, len: Math.min(b, a0 + n) - a, bins });
-  const ms = performance.now() - t0;
+  const x = ed.signal(pid, a0, n, o.chan ?? -1);
+  const { value: r, ms } = await run('inst', [x, { method: o.demod ?? 0, lo, hi: hi > lo ? hi : 0.5, off: a - a0, len: Math.min(b, a0 + n) - a, bins }], [x.buffer]);
   instMsPerSample = 0.5 * instMsPerSample + 0.5 * (ms / n);
   for (let j = 0; j < bins; j++) r.v[4 * j + 3] *= rate; // cycles / sample → Hz
   return { ...r, bins, ms };
@@ -309,13 +362,13 @@ async function inst(pid, a, b, bins, o) {
 // pseudospectrum from 20 Hz, and the lines (Hz, dBFS, decay time) by root-MUSIC or ESPRIT
 const SUB_MAX = 16384;
 async function subspace(pid, a, b, o, which = -1) {
-  const A = await analysis();
   const { rate } = projects.get(pid);
   const n = Math.min(b - a, SUB_MAX), a0 = a + Math.floor((b - a - n) / 2);
   if (n < 64) return null;
   const t0 = performance.now();
   const w0 = (2 * Math.PI * 20) / rate;
-  const res = A.subspace(ed.signal(pid, a0, n, which), { m: o.subM ?? 64, order: orderCode(o), esprit: o.lines === 'esprit', w0, points: 1024 });
+  const x = ed.signal(pid, a0, n, which);
+  const { value: res } = await run('subspace', [x, { m: o.subM ?? 64, order: orderCode(o), esprit: o.lines === 'esprit', w0, points: 1024 }], [x.buffer]);
   return {
     ...res, a0, n, w0, ms: performance.now() - t0,
     lines: res.lines.map((l) => ({ hz: (l.omega * rate) / (2 * Math.PI), db: 20 * Math.log10(Math.max(1e-12, l.amplitude)), tau: l.damping > 1e-7 ? 1 / (l.damping * rate) : Infinity })),
@@ -325,20 +378,20 @@ async function subspace(pid, a, b, o, which = -1) {
 // the Welch spectrum of [a, b) of one signal made from the channels (which: as for the tiles' columns), frames
 // overlapping by `overlap` (0 to 0.9): { db, frames, len, hop }
 async function spectrum(pid, a, b, n, window, which = -1, overlap = 0.5) {
-  const A = await analysis();
   const len = Math.min(b - a, 48000 * 120); // up to 2 minutes of the selection
   const hop = Math.max(1, Math.round(n * (1 - overlap)));
-  const db = A.spectrum(ed.signal(pid, a, len, which), n, window, hop);
-  return { db, frames: db.frames, len, hop };
+  const x = ed.signal(pid, a, len, which);
+  const { value: db, frames } = await run('spectrum', [x, n, window, hop], [x.buffer]);
+  return { db, frames, len, hop };
 }
 
 // the real cepstrum of [a, b), its frames as the spectrum's: { c, frames, len, hop }
 async function cepstrum(pid, a, b, n, window, which = -1, overlap = 0.5) {
-  const A = await analysis();
   const len = Math.min(b - a, 48000 * 120);
   const hop = Math.max(1, Math.round(n * (1 - overlap)));
-  const c = A.cepstrum(ed.signal(pid, a, len, which), n, window, hop);
-  return { c, frames: c.frames, len, hop };
+  const x = ed.signal(pid, a, len, which);
+  const { value: c, frames } = await run('cepstrum', [x, n, window, hop], [x.buffer]);
+  return { c, frames, len, hop };
 }
 
 // ---- requests ----
@@ -400,6 +453,11 @@ self.onmessage = async (e) => {
     } catch (err) {
       self.postMessage({ type: 'error', message: String(err?.message ?? err) });
     }
+    return;
+  }
+  if (m.type === 'analysis') { // analysis.wasm compiled by the page, and the ports of its workers
+    anModule ??= m.module;
+    m.ports.forEach(addWorker);
     return;
   }
   if (m.type === 'player') { // a new worklet (the AudioContext was rebuilt at another rate)

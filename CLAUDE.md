@@ -105,11 +105,13 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
+│   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
 │   └── ui/                     # Vite + Svelte app
 │       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build
 │       ├── public/             # served as is (workers and worklets cannot be bundled)
 │       │   ├── wasm-api.js         # Editor / Analysis classes over the raw ABIs (shared with Node tests)
-│       │   ├── engine-worker.js    # Worker: owns editor.wasm and all PCM, feeds the player, Opus export
+│       │   ├── engine-worker.js    # Worker: owns editor.wasm and all PCM, feeds the player, Opus export, plans the analyses
+│       │   ├── analysis-worker.js  # Workers (1 to 4): analysis.wasm, the jobs the engine worker hands out
 │       │   ├── player-worklet.js   # AudioWorkletProcessor: plays the blocks the worker sends
 │       │   ├── recorder-worklet.js # AudioWorkletProcessor: captures raw PCM
 │       │   └── generator-worker.js # Worker: runs a formula's signal(t), apart from the page
@@ -164,8 +166,8 @@ just check      # everything that must pass before handing back:
 - The main thread compiles `editor.wasm` **once** with `WebAssembly.compileStreaming` and
   posts the `WebAssembly.Module` to the engine worker, which instantiates it with
   `new WebAssembly.Instance(module, {})`. No imports, no generated glue code.
-- `analysis.wasm` is fetched and instantiated by the worker itself, the first time a
-  spectrogram or spectrum is asked for.
+- `analysis.wasm` is compiled by the page the first time a view needs it (`engine.js` `analyses()`), and the
+  module posted to the analysis workers and to the engine worker (which keeps an instance to plan with).
 - ABI: plain `#[no_mangle] pub extern "C" fn w_*` (editor) and `a_*` (analysis) on numbers
   and pointers. `public/wasm-api.js` wraps them (`Editor`, `Analysis`) for both the worker
   and the Node tests.
@@ -184,7 +186,8 @@ just check      # everything that must pass before handing back:
     `w_load` (an opened file: not an edit), `w_insert`, `w_set_effect`, `w_remove_op`, `w_set_crop`, `w_set_monitor`, `w_base_peaks`, `w_loudness`, `w_len`, `w_info`, `w_recipe`, `w_peaks`, `w_render`, `w_columns`, `w_signal` (one signal of the channels: mix, side or one; the spectrum's input),
     `w_copy/cut/paste/delete/trim`, `w_effect`, `w_undo/redo`, `w_gc`, `w_export_wav`,
     `w_render48k`, `w_resampled` (a range as processed, at another rate, as a new source; ABI 3), `w_ogg_begin/packet/finish`; `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
-    `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4).
+    `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4); `a_tile`
+    takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -201,14 +204,36 @@ just check      # everything that must pass before handing back:
 
 - **Main thread**: UI and Canvas only. It never loops over samples.
 - **Engine worker** (`public/engine-worker.js`): owns the WASM instance and all PCM.
-  Edits, effects, peaks, export and analysis run here.
+  Edits, effects, peaks and export run here. It plans the analyses (cost, budget, the samples to cut) and hands
+  them out.
+- **Analysis workers** (`public/analysis-worker.js`): the cores less two, 1 to 4 (`engine.js` `THREADS`), each with
+  its own instance of `analysis.wasm`, started by the page at the first view that needs one and joined to the
+  engine worker by a `MessagePort` each (no nested worker, no `SharedArrayBuffer`: the samples of a job are
+  transferred). One job at a time each: `run(method, args)` in the engine worker calls the `Analysis` method of
+  that name there; with no analysis worker the engine worker does it itself.
+  - **A tile is shared between them** (`wasm-api.js` `tileParts`, `joinParts`): its columns cut once, then split in
+    as many parts; `a_tile`'s `c0` / `total` keep each part's centres and grid those of the whole tile, so the
+    parts joined are the whole tile byte for byte (Rust and Node tests). A reassigned view moves energy across
+    columns, by half a window at most (`tfr::tile` drops what the operator sends further): its parts compute
+    that many columns more on each side (`tileHalo`) and drop them; when those margins would be most of a part,
+    fewer parts.
+  - **The budget is the wait**: the estimate is the widest part's work, so k workers hold about k times the
+    columns before a tile is reduced. The speed per method is one thread's (the workers' own times).
+  - **A view's tile still waiting when it asks for another is dropped** (`drop(tag)`, the tag from the
+    representation's id): scrolling or zooming computes the first and the last, not every one between.
+  - Measured (`just analysis-bench` for one thread; the page for the rest), a 1200 × 400 tile of the test signal on
+    a 12-core laptop, one thread → 4 workers: spectrogram 41 → 16 ms, scalogram 176 → 55 ms, Choi-Williams
+    249 → 81 ms (× 2.5 to × 3.2); eight scalograms asked in a row (a zoom): 1.4 s → 0.12 s. WebAssembly SIMD
+    (`-C target-feature=+simd128`) was measured too: × 1.00 to × 1.07, the FFTs are not vectorized by the
+    compiler; not enabled.
 - **Generator worker** (`public/generator-worker.js`): runs a formula's code, apart from the
   page (it reaches nothing of it); ended and started again when a run is no longer wanted or
   lasts over 8 s. Its channels go to the engine worker as a new source (`openPcm`).
 - **Player worklet** (`public/player-worklet.js`): a `MessageChannel` connects it
   directly to the worker.
   - The worker renders the timeline from the playhead in blocks of 2048 frames and keeps
-    about 0.5 s queued ahead (a margin for the analyses the same worker runs). The worklet plays them.
+    about 0.5 s queued ahead (a margin for what the worker does besides: an effect rendered, a file opened; the
+    analyses are not its work). The worklet plays them.
   - A change of the sound (effect added, set, switched, removed; edit; undo / redo; monitor) is heard at
     once: the worker's ops wrapped in `changes()` call `rewind()`, which renders again from where the ear is
     and marks the first block `replace`; the worklet drops its queue and crossfades the old sound into the
@@ -408,8 +433,8 @@ just check      # everything that must pass before handing back:
 
 ### Analysis (time, frequency, time-frequency)
 
-- **`analysis.wasm`** (22 KB gzipped) is the C ABI over `tfr`, lazy-loaded into the **same
-  engine worker**.
+- **`analysis.wasm`** (about 100 KB gzipped) is the C ABI over `tfr`, lazy-loaded into the **analysis workers**
+  (see Threads).
 - **Tiles at screen resolution, not whole files.**
   - `w_columns` (editor) cuts one mono window centred on each screen column of the visible
     range; `a_tile` (analysis) turns them into `u8` levels (dB between floor and top) on the
