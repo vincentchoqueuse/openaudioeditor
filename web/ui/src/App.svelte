@@ -31,10 +31,13 @@
   // the engine starts with the page, on the test signal of the synthetic data, or on the formula of the link that opened it
   // (#f=…; audio itself starts on the first Play or Record click)
   // The sounds of the last visit come back first (session.restore); the test signal only when there is none.
-  Promise.all([s.start().then(s.restore), formulaFromLink()]).then(([kept, code]) => {
-    if (code) s.openFormula({ name: 'Shared code', code }, true);
-    else if (!kept && !s.files.length) s.openExample(FIRST_SOUND);
-  });
+  performance.mark('oae:page');
+  Promise.all([s.start().then(() => { s.bootStep = 1; return s.restore(); }), formulaFromLink()]).then(([kept, code]) => {
+    s.bootStep = 2;
+    performance.mark('oae:restored');
+    if (code) return s.openFormula({ name: 'Shared code', code }, true);
+    if (!kept && !s.files.length) return s.openExample(FIRST_SOUND);
+  }).finally(() => { s.booting = false; performance.mark('oae:sound'); });
 
 
   function onKey(e) {

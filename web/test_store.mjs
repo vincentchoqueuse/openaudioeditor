@@ -142,4 +142,33 @@ assert.deepEqual(back5.kept, []);
   assert.equal(small.files.size, 0);
 }
 
-console.log('store ok: saved and brought back to the sample, audio written once and shared, closed and damaged sounds, no room');
+// opening the browser's storage: given when it answers, and no storage (null, within the wait) when the lock, the
+// directory or a file in it never answers (a private window) or when another tab has it: the page starts all the same
+{
+  const never = new Promise(() => {});
+  const browser = ({ lock = true, dir = new Dir(), locks = true } = {}) => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    locks: locks && { request: (name, opts, f) => (lock === never ? never : Promise.resolve(f(lock ? {} : null))) },
+    storage: { getDirectory: async () => ({ getDirectoryHandle: () => dir }) },
+  } });
+  const e = await engine(), had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const d = new Dir();
+  browser({ dir: d });
+  const st = await Store.open(e, 200);
+  assert.ok(st instanceof Store, 'a storage that answers is opened');
+  assert.equal(d.files.size, 0, 'the file written to try it is removed');
+  browser({ lock: false });
+  assert.equal(await Store.open(e, 200), null, 'another tab has it');
+  browser({ locks: false });
+  assert.equal(await Store.open(e, 200), null, 'no locks in this browser');
+  const stuck = new Dir();
+  stuck.getFileHandle = () => never;
+  for (const b of [{ lock: never }, { dir: never }, { dir: stuck }]) {
+    browser(b);
+    const t0 = performance.now();
+    assert.equal(await Store.open(e, 60), null, 'a storage that never answers is no storage');
+    assert.ok(performance.now() - t0 < 500, 'and the wait for it is bounded');
+  }
+  if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
+}
+
+console.log('store ok: saved and brought back to the sample, audio written once and shared, closed and damaged sounds, no room, a storage that never answers');

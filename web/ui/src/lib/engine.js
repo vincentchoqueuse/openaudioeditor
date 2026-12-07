@@ -44,7 +44,7 @@ export class Engine {
     });
     this.worker.onmessage = (e) => (e.data.type === 'store' ? this.emit('store', e.data) : this.reply(e.data));
     this.catalog = ready.catalog;
-    await this.ensureRate(48000);
+    performance.mark('oae:engine');
   }
 
   reply({ id, ok, value, error }) {
@@ -90,10 +90,22 @@ export class Engine {
   // the AudioContext at `rate` (the open file's), its player and the output chain; rebuilt when the rate changes.
   // The browsers play 8 to 192 kHz: data sampled slower or faster (a 250 Hz ECG, a 1 MHz probe) is played
   // at the nearest of those, so faster or slower than it was taken (the session says by how much)
-  async ensureRate(rate) {
+  // One at a time, in the order asked. Showing a sound never waits for it (`prepare`): only playing, recording and
+  // decoding do (in Safari a context made before any click can take seconds, and closing one may never answer).
+  ensureRate(rate) {
+    return (this.contexts = (this.contexts ?? Promise.resolve()).catch(() => {}).then(() => this.makeContext(rate)));
+  }
+  prepare(rate) { this.ensureRate(rate).catch(() => {}); }
+  // the context there is, once the one being made is there; made at 48 kHz when none was asked yet
+  async context() {
+    await this.contexts?.catch(() => {});
+    if (!this.ctx) await this.ensureRate(48000);
+    return this.ctx;
+  }
+  async makeContext(rate) {
     const want = Math.min(192000, Math.max(8000, Math.round(rate)));
     if (this.ctx && this.ctx.sampleRate === want) return;
-    if (this.ctx) { this.call('stop'); await this.ctx.close(); }
+    if (this.ctx) { this.call('stop'); this.ctx.close().catch(() => {}); this.ctx = null; }
     let ctx;
     try { ctx = new AudioContext({ sampleRate: want, latencyHint: 'interactive' }); } catch { ctx = new AudioContext({ latencyHint: 'interactive' }); }
     await ctx.audioWorklet.addModule('player-worklet.js');
@@ -150,7 +162,7 @@ export class Engine {
     if (isWav) {
       try { return await this.call('openWav', [bytes], [bytes]); } catch (e) { if (!/unsupported/.test(e.message)) throw e; }
     }
-    const buf = await this.ctx.decodeAudioData(isWav ? await file.arrayBuffer() : bytes);
+    const buf = await (await this.context()).decodeAudioData(isWav ? await file.arrayBuffer() : bytes);
     const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c).slice());
     return this.call('openPcm', [buf.sampleRate, chans], chans.map((c) => c.buffer));
   }
@@ -167,6 +179,7 @@ export class Engine {
   // a screen or tab share (getDisplayMedia, Chrome and Edge: the person picks the screen or a tab and its audio;
   // the image is not used); onend() when the share is stopped from the browser.
   async record(onblock, { source = 'mic', device = '', onend = null } = {}) {
+    await this.context();
     if (this.ctx.state !== 'running') await this.ctx.resume();
     const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     const stream = source === 'system'

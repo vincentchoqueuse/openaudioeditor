@@ -43,7 +43,7 @@
     <span class="brand-mini"><span class="logo"></span>OAEditor</span>
     <div class="namebox">
       {#if s.files.length > 1}<button class="step" onclick={() => s.step(-1)} aria-label="Previous file" title="Previous open file">‹</button>{/if}
-      <span class="name" title={f?.name}>{f?.name ?? 'No sound open'}</span>
+      <span class="name" title={f?.name}>{f?.name ?? (s.booting ? '' : 'No sound open')}</span>
       {#if f && f.edits !== f.saved}<button class="moved" onclick={s.revert} title="{f.edits - f.saved} edit{f.edits - f.saved > 1 ? 's' : ''} since it was opened or exported: click to revert (Redo brings them back)" aria-label="Edited: revert"></button>{/if}
       {#if s.files.length > 1}<button class="step" onclick={() => s.step(1)} aria-label="Next file" title="Next open file">›</button>{/if}
     </div>

@@ -23,14 +23,15 @@
     return w;
   });
   const first = $derived(slow.length ? slow.reduce((a, b) => (a.t0 < b.t0 ? a : b)) : null);
-  const word = $derived(first ? (first.op === 'code' ? 'Running the code' : WORDS[first.op] ?? 'Computing') : '');
+  // while the page opens the editor's place says what is going on: the bar alone here
+  const word = $derived(!first || s.booting ? '' : first.op === 'code' ? 'Running the code' : WORDS[first.op] ?? 'Computing');
   const secs = $derived(first ? (now - first.t0) / 1000 : 0);
 </script>
 
 {#if first}
-  <div class="busy" role="progressbar" aria-label={word} aria-busy="true">
+  <div class="busy" role="progressbar" aria-label={word || 'Opening'} aria-busy="true">
     <div class="bar"><span></span></div>
-    <span class="w mono">{word}…{secs >= 1 ? ` ${secs.toFixed(secs < 10 ? 1 : 0)} s` : ''}{slow.length > 1 ? ` · ${slow.length} tasks` : ''}</span>
+    {#if word}<span class="w mono">{word}…{secs >= 1 ? ` ${secs.toFixed(secs < 10 ? 1 : 0)} s` : ''}{slow.length > 1 ? ` · ${slow.length} tasks` : ''}</span>{/if}
   </div>
 {/if}
 

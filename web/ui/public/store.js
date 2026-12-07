@@ -26,16 +26,23 @@ export class Store {
   }
 
   // the site's own storage, if this tab may have it: one tab at a time keeps (a lock held for the worker's life)
-  static async open(ed) {
-    try {
+  // `wait` ms at most, for the lock, the directory and a file written in it and removed: a browser whose storage does
+  // not answer (Safari's private windows) must not hold the page's start, nor be written to later; it is no storage
+  static async open(ed, wait = 1500) {
+    const dir = (async () => {
       if (!globalThis.navigator?.storage?.getDirectory || !navigator.locks) return null;
       const mine = await new Promise((res) => {
         navigator.locks.request('oaeditor-store', { ifAvailable: true }, (lock) => { res(!!lock); return lock ? new Promise(() => {}) : undefined; }).catch(() => res(false));
       });
       if (!mine) return null;
       const root = await navigator.storage.getDirectory();
-      return new Store(await root.getDirectoryHandle('oaeditor', { create: true }), ed);
-    } catch { return null; }
+      const d = await root.getDirectoryHandle('oaeditor', { create: true });
+      (await (await d.getFileHandle('probe', { create: true })).createSyncAccessHandle()).close();
+      await d.removeEntry('probe');
+      return d;
+    })().catch(() => null);
+    const d = await Promise.race([dir, new Promise((res) => setTimeout(res, wait, null))]);
+    return d ? new Store(d, ed) : null;
   }
 
   #then(f) {

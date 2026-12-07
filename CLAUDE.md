@@ -307,7 +307,9 @@ just check      # everything that must pass before handing back:
   signal and writes nothing. While the kept sounds come back, the worker's other requests wait.
 - **Refused without harm**: a damaged or foreign file (`restore` checks every length; that sound is forgotten,
   the others come back), no room (`QuotaExceededError`: said once in a toast, the sound stays open, tried again
-  after something is forgotten), no such storage in the browser (nothing is kept, nothing said).
+  after something is forgotten), no such storage in the browser (nothing is kept, nothing said), a storage that
+  does not answer (Safari's private windows: `Store.open` gives the lock, the directory and a file written and
+  removed 1.5 s in all, then goes on with no storage, so the page's start never hangs on it).
 - **Settings → Sounds**: Kept (at first) or Forgotten, which removes what was kept (`session.setKeeping`).
 - `web/test_store.mjs` runs `store.js` on a directory in memory with the real engine: a project comes back to the
   sample, shared audio is written once, a closed sound's files go, a damaged one is dropped, no room is said.
@@ -398,8 +400,10 @@ just check      # everything that must pass before handing back:
 - **WAV**: parsed in Rust so the native sample rate and bit depth are kept.
 - **Other formats**: decoded with `decodeAudioData`. It resamples to the context's rate,
   so the project rate becomes the context rate.
-- Browsers start audio only after a click. The engine and the `AudioContext` are created
-  with the page (suspended); the first Play or Record click resumes it.
+- Browsers start audio only after a click. The engine is created with the page; the `AudioContext` is made
+  beside it, at the rate of the sound shown (`engine.prepare`), and nothing shown waits for it: only playing,
+  recording and decoding do (`ensureRate`, `context()`; one context made at a time). The first Play or Record
+  click resumes it.
 
 ### Waveform
 
@@ -629,7 +633,12 @@ key, a gear — never on screen by default.
   first time, or when none was left, the engine starts with the page and the first of the synthetic data, the
   test signal (a linear chirp, a sinusoidal FM, a tone from 2 s, a click every second), is made,
   so there is something to see at once. Audio itself starts on the first Play or Record click
-  (browsers allow it only then). No splash screen.
+  (browsers allow it only then). No splash screen, and never the "Open a sound" screen before the first sound:
+  while the page opens (`session.booting`) the editor's place is an empty card, which says what is going on once
+  it has lasted 0.3 s (`bootStep`: starting the engine, bringing back the sounds, opening the sound; a bar of
+  three steps); `index.html` carries a thin bar for the time before the script is there (`main.js` removes it).
+  The start is marked (`performance.mark`: `oae:page`, `oae:engine`, `oae:restored`, `oae:sound`), so a slow one
+  can be read in any browser's console.
 - **Sidebar** (`SignalList`, 232 px, the whole height of the page: the brand on top, "OAEditor by
   Choc" (the short name on screen; OpenAudioEditor in the page's title, the figures and the repository), level with the top bar; at the bottom, as OASynth's, the theme, GitHub and the author's site;
   under the top bar, its height capped, on a narrow screen): where the sound comes from.

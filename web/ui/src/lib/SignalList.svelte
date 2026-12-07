@@ -39,6 +39,7 @@
   // the synthetic data: folded at first, unfolded while no file is open
   let showEx = $state(remembered('oaeditor.examples', false));
   $effect(() => remember('oaeditor.examples', showEx));
+  const unfolded = $derived(showEx || (!open.length && !s.booting)); // not while the page opens: the first sound is coming
 </script>
 
 <nav class="signals" aria-label="Sounds">
@@ -62,10 +63,10 @@
       </div>
     {/each}
 
-    <button class="sg-head fold" onclick={() => (showEx = !showEx)} aria-expanded={showEx || !open.length} title="Sounds made by code in the page: open one, read its code in Source, change it">
-      <span>Synthetic data</span><span class="chev" class:down={showEx || !open.length}><Icon name="chevright" size={11} /></span>
+    <button class="sg-head fold" onclick={() => (showEx = !showEx)} aria-expanded={unfolded} title="Sounds made by code in the page: open one, read its code in Source, change it">
+      <span>Synthetic data</span><span class="chev" class:down={unfolded}><Icon name="chevright" size={11} /></span>
     </button>
-    {#if showEx || !open.length}
+    {#if unfolded}
       {#each FORMULAS.filter((e) => !isOpen(e)) as e (e.name)}
         <div class="sig">
           <button class="pick" onclick={() => s.openExample(e)} title={e.desc}>

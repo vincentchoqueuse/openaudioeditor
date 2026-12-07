@@ -13,6 +13,14 @@
     <!-- no third-party request: system fonts only (no Google Fonts, no analytics, no cookies) -->
   </head>
   <body>
+    <!-- until the script is there (a slow network): a thin bar on top, shown once it lasts; main.js removes it -->
+    <div id="boot" role="progressbar" aria-label="Loading"></div>
+    <style>
+      #boot { position: fixed; top: 0; left: 0; right: 0; height: 2px; overflow: hidden; opacity: 0; animation: boot-in .2s .4s forwards; }
+      #boot::before { content: ''; display: block; width: 30%; height: 100%; background: #2f86c9; animation: boot-run 1.1s ease-in-out infinite; }
+      @keyframes boot-in { to { opacity: 1; } }
+      @keyframes boot-run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+    </style>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -31,9 +31,17 @@
     return { mid: Math.min(ww - 150, Math.max(150, (Math.max(0, x0) + Math.min(ww, x1)) / 2)) };
   });
   const zoomX = $derived.by(() => { if (!f) return 1; const e = s.extent(f); return (e.hi - e.lo) / Math.max(1, f.view.span); });
+  // what the page is doing while it opens (session.bootStep), said in the editor's place
+  const BOOT = ['Starting the engine', 'Bringing back your sounds', 'Opening the sound'];
 </script>
 
-{#if !f}
+{#if !f && s.booting}
+  <!-- the page just opened: the first sound is on its way (Busy says so when it lasts); the editor's place, empty -->
+  <section class="card editor boot" role="progressbar" aria-busy="true" aria-label={BOOT[s.bootStep]} aria-valuemin="0" aria-valuemax="3" aria-valuenow={s.bootStep}>
+    <div class="card-head"></div>
+    <div class="bootmsg"><span class="small muted mono">{BOOT[s.bootStep]}…</span><div class="bootbar"><span style="width:{[12, 45, 80][s.bootStep]}%"></span></div></div>
+  </section>
+{:else if !f}
   <div class="dropzone">
     <Icon name="open" size={28} weight={1.2} />
     <strong>Drop audio files here</strong>
@@ -97,6 +105,12 @@
 
 <style>
   .editor { padding: 0; overflow: hidden; container-type: inline-size; }
+  /* said only once it lasts (0.3 s): a quick start shows the empty card for an instant, then the sound */
+  .boot { height: 264px; }
+  .bootmsg { display: grid; justify-items: center; gap: 10px; padding-top: 78px; opacity: 0; animation: bootin .2s .3s forwards; }
+  .bootbar { width: 180px; height: 2px; overflow: hidden; border-radius: 1px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .bootbar span { display: block; height: 100%; background: var(--accent); transition: width .25s; }
+  @keyframes bootin { to { opacity: 1; } }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 40px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
   .tools { display: flex; align-items: center; gap: 2px; flex: none; }
   .info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

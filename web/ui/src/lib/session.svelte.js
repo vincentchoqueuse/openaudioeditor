@@ -39,6 +39,9 @@ class Session {
   engine = new Engine();
   started = $state(false);
   starting = $state(false);
+  // until the first sound is there (the last visit's, the test signal, a link's): the middle waits, it offers nothing yet
+  booting = $state(true);
+  bootStep = $state(0); // 0 the engine, 1 the sounds kept, 2 the first sound (EditView says which)
   catalog = $state(null);
   files = $state([]);
   cur = $state(-1);
@@ -417,7 +420,7 @@ class Session {
     // the Source tab follows the sound: the formula it was made from, when it was
     const g = this.file;
     if (g.gen != null && this.formula?.target !== g.pid) { this.#keepDraft(); this.formula = this.#formulaOf(g.gen, g.pid); }
-    await this.engine.ensureRate(this.file.rate);
+    this.engine.prepare(this.file.rate); // the audio output at its rate: made beside, the sound is shown at once
     this.version++;
   };
 
@@ -552,7 +555,7 @@ class Session {
     await this.stop();
     if (!this.started) await this.start();
     await this.guard(async () => {
-      if (this.file) await this.engine.ensureRate(this.file.rate);
+      if (this.file) await this.engine.ensureRate(this.file.rate); else await this.engine.context();
       const state = { label: '', peaks: [], frames: 0, peak: 0, rate: this.engine.ctx.sampleRate };
       const system = this.recordSource === 'system' && CAN_RECORD_SYSTEM;
       this.#rec = await this.engine.record((b) => {
@@ -695,7 +698,7 @@ class Session {
     if (edits && this.formula) this.formula.note += ` · ${edits} edit${edits > 1 ? 's' : ''} (cut, paste…) dropped: they held the old audio`;
     if (here) {
       this.#lastK = null;
-      await this.engine.ensureRate(info.rate);
+      this.engine.prepare(info.rate);
       this.version++;
       if (wasPlaying) await this.play();
     }
