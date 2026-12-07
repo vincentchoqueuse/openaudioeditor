@@ -5,6 +5,7 @@
 <script>
   import { session as s } from './session.svelte.js';
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { DEMODS, CHANNELS } from './reps.js';
   import { SCALES } from './freqscale.js';
   import { parseFreq, fmtFreq } from './timefmt.js';
@@ -29,11 +30,7 @@
     }
     e.target.value = fmtFreq(which === 'lo' ? r.lo : r.hi);
   }
-  function fromMarker(e) {
-    const m = bands.find((x) => String(x.id) === e.target.value);
-    if (m) { r.lo = m.at; r.hi = Math.min(ny, m.to); }
-    e.target.value = '';
-  }
+  const fromMarker = (m) => { r.lo = m.at; r.hi = Math.min(ny, m.to); };
 </script>
 
 <div class="ptable">
@@ -57,10 +54,8 @@
     {#if bands.length}
       <div class="param" title="Take the bounds of a band marker (drawn on a time-frequency view or the spectrum)">
         <span class="label">From</span>
-        <select class="select" onchange={fromMarker} aria-label="Bounds from a band marker">
-          <option value="">a band marker…</option>
-          {#each bands as m (m.id)}<option value={m.id}>{m.name} · {s.markerText(m)}</option>{/each}
-        </select>
+        <Select value={null} placeholder="A band marker…" onchange={fromMarker} label="Bounds from a band marker"
+                options={bands.map((m) => ({ value: m, label: `${m.name} · ${s.markerText(m)}` }))} />
       </div>
     {/if}
   {/if}

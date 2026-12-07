@@ -4,6 +4,7 @@
 <script>
   import { session as s } from './session.svelte.js';
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { SCOPES, scopeOf, FRAMES, SPECTRUM_WINDOWS, CHANNELS, OVERLAPS } from './reps.js';
 
   let { r } = $props();
@@ -33,9 +34,7 @@
   {/if}
   <div class="param" title="Longer frames: finer in frequency (the bin width is shown), fewer frames averaged">
     <span class="label">Frame</span>
-    <select class="select" value={r.n} onchange={(e) => (r.n = +e.target.value)} aria-label="Frame">
-      {#each FRAMES as k}<option value={k}>{k} · {(rate / k).toFixed(1)} Hz</option>{/each}
-    </select>
+    <Select value={r.n} onchange={(v) => (r.n = v)} label="Frame" options={FRAMES.map((k) => ({ value: k, label: `${k} · ${(rate / k).toFixed(1)} Hz` }))} />
   </div>
   <div class="param">
     <span class="label">Window</span>

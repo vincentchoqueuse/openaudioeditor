@@ -3,6 +3,7 @@
      the number of modes. Every change decomposes again. -->
 <script>
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { EMD_KINDS, SIFTINGS, SIFT_COUNTS, TRIALS, MAX_MODES } from './methods.js';
   import { EMD_DEFAULTS } from './reps.js';
 
@@ -29,16 +30,13 @@
   {#if SIFT_COUNTS[sp.sift]}
     <div class="param" class:changed={sp.siftK !== (sp.sift === 2 ? 4 : 10)}>
       <span class="label">{sp.sift === 2 ? 'S' : 'Siftings'}</span>
-      <select class="select" value={sp.siftK} onchange={(e) => (sp.siftK = +e.target.value)} aria-label={sp.sift === 2 ? 'S-number' : 'Siftings per mode'}>
-        {#each SIFT_COUNTS[sp.sift] as k}<option value={k}>{k}</option>{/each}
-      </select>
+      <Select value={sp.siftK} onchange={(v) => (sp.siftK = v)} label={sp.sift === 2 ? 'S-number' : 'Siftings per mode'}
+              options={SIFT_COUNTS[sp.sift].map((k) => ({ value: k, label: `${k}` }))} />
     </div>
   {/if}
   <div class="param" class:changed={sp.maxModes !== EMD_DEFAULTS.maxModes} title="Stop after this many modes; what is left goes to the trend">
     <span class="label">Modes</span>
-    <select class="select" value={sp.maxModes} onchange={(e) => (sp.maxModes = +e.target.value)} aria-label="Modes at most">
-      {#each MAX_MODES as k}<option value={k}>{k ? `at most ${k}` : 'all'}</option>{/each}
-    </select>
+    <Select value={sp.maxModes} onchange={(v) => (sp.maxModes = v)} label="Modes at most" options={MAX_MODES.map((k) => ({ value: k, label: k ? `at most ${k}` : 'all' }))} />
   </div>
 </div>
 
@@ -47,9 +45,7 @@
   <div class="ptable">
     <div class="param" class:changed={sp.trials !== EMD_DEFAULTS.trials} title="Noisy copies averaged: more is cleaner, and as many times slower">
       <span class="label">Trials</span>
-      <select class="select" value={sp.trials} onchange={(e) => (sp.trials = +e.target.value)} aria-label="Trials">
-        {#each TRIALS as k}<option value={k}>{k}</option>{/each}
-      </select>
+      <Select value={sp.trials} onchange={(v) => (sp.trials = v)} label="Trials" options={TRIALS.map((k) => ({ value: k, label: `${k}` }))} />
     </div>
     <div class="param" class:changed={sp.noise !== EMD_DEFAULTS.noise} title="The added noise's standard deviation, relative to the sound's (0.2 is the usual choice)">
       <span class="label" role="button" tabindex="-1" ondblclick={() => (sp.noise = EMD_DEFAULTS.noise)}>Level ε</span>

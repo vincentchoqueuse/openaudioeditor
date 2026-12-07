@@ -3,6 +3,7 @@
      of them in a segment) and the number of sinusoids, from the eigenvalues (MDL, AIC) or set. -->
 <script>
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { COV_SIZES, ORDERS } from './methods.js';
 
   // sp: the representation's settings (subM, order, sines); len: the samples analysed (snapshots = len − m + 1)
@@ -13,9 +14,8 @@
 <div class="ptable">
   <div class="param" class:changed={(sp.subM ?? defaultM) !== defaultM} title="Size m of the covariance matrix (the snapshots' length): larger = finer and able to hold more sinusoids (up to (m − 2)/2), slower (∝ m³), and fewer snapshots averaged">
     <span class="label">Covariance</span>
-    <select class="select" value={sp.subM ?? defaultM} onchange={(e) => { sp.subM = +e.target.value; if (sp.sines > Math.floor((sp.subM - 2) / 2)) sp.sines = Math.floor((sp.subM - 2) / 2); }} aria-label="Covariance size">
-      {#each COV_SIZES.filter((k) => !len || k <= len / 2) as k}<option value={k}>m = {k}</option>{/each}
-    </select>
+    <Select value={sp.subM ?? defaultM} label="Covariance size" options={COV_SIZES.filter((k) => !len || k <= len / 2).map((k) => ({ value: k, label: `m = ${k}` }))}
+            onchange={(v) => { sp.subM = v; if (sp.sines > Math.floor((sp.subM - 2) / 2)) sp.sines = Math.floor((sp.subM - 2) / 2); }} />
   </div>
   {#if len}
     <div class="param" title="Snapshots averaged in the covariance: n − m + 1 (more: a steadier estimate)">

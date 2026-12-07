@@ -37,6 +37,7 @@ export const ICONS = {
   chevright: { d: 'M6 4l4 4-4 4' },
   chevleft: { d: 'M10 4l-4 4 4 4' },
   chevdown: { d: 'M4 6l4 4 4-4' },
+  check: { d: 'M3.5 8.5l3 3 6-7' },
   selrange: { d: 'M2 4v8M14 4v8M5 8h6' },
   // the marker tools
   cursor: { d: 'M4.5 2.5l8 6.2-3.6.6 2 4-1.6.8-2-4-2.8 2.4z' },

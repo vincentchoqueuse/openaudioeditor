@@ -251,6 +251,12 @@ main { overflow-y: auto; min-width: 0; container: main / inline-size; }
 .tool.primary:hover { filter: brightness(1.08); }
 .select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px; }
 .select:focus { border-color: var(--accent); outline: none; }
+/* a Select's button (Select.svelte): its choice, cut short when it does not fit, and a chevron */
+button.select { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; max-width: 100%; text-align: left; cursor: default; }
+button.select.open { border-color: var(--accent); }
+button.select .sel-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.select .sel-label.ph { color: var(--muted); }
+button.select > svg { flex: none; color: var(--muted); }
 .play, .rec { display: grid; place-items: center; }
 .rec { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--hot); }
 .rec:hover { border-color: var(--hot); }

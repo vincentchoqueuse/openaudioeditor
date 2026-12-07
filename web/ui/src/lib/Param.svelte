@@ -4,6 +4,7 @@
      dot after the label when it is not at its default. -->
 <script>
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { precise, parseValue, fmtParam, toTravel, fromTravel } from './slider.js';
   let { p, value, onchange } = $props();
   let typing = $state(false);
@@ -43,9 +44,7 @@
       {/each}
     </div>
   {:else if p.labels.length > 4}
-    <select class="select cell" value={value} onchange={(e) => onchange(+e.target.value)} aria-label={p.name}>
-      {#each p.labels as l, i}<option value={p.min + i}>{l}</option>{/each}
-    </select>
+    <Select class="cell" {value} {onchange} label={p.name} options={p.labels.map((l, i) => ({ value: p.min + i, label: l }))} />
   {:else if p.labels.length}
     <div class="cell"><Seg wide items={p.labels.map((l, i) => ({ id: p.min + i, label: l }))} value={value} onpick={onchange} label={p.name} /></div>
   {:else}

@@ -6,6 +6,7 @@
   import { blurOnEnter as enter } from './fields.js';
   import { session as s, RATES } from './session.svelte.js';
   import Icon from './Icon.svelte';
+  import Select from './Select.svelte';
   import FormulaPanel from './FormulaPanel.svelte';
   import { dbRef, dbRefLong, fmtQty } from './units.js';
   import { fmtTime, fmtFormat, fmtRate } from './timefmt.js';
@@ -35,9 +36,8 @@
       <div class="irow rate">
         <span class="lab" title="Makes a new sound at another sample rate: this one as processed, its effects in it (windowed sinc, filtered against aliasing when going down). This sound stays as it is.">Resample</span>
         <span class="rs">
-          <select class="select mono" bind:value={to} aria-label="New sample rate">
-            {#each RATES as r}<option value={r} disabled={r === f.rate}>{fmtRate(r)}{r === f.rate ? ' (this one)' : ''}</option>{/each}
-          </select>
+          <Select class="mono" value={to} onchange={(v) => (to = v)} label="New sample rate"
+                  options={RATES.map((r) => ({ value: r, label: `${fmtRate(r)}${r === f.rate ? ' (this one)' : ''}`, disabled: r === f.rate }))} />
           <button class="btn ghost small" disabled={to === f.rate} onclick={() => s.resample(to)} title="A new sound at {fmtRate(to)}">New sound</button>
         </span>
       </div>
@@ -65,7 +65,7 @@
   .what { margin: 2px 0 4px; color: var(--muted); font-size: 11px; }
   .kind { color: var(--text); }
   .rs { display: flex; gap: 6px; align-items: center; }
-  .rs .select { flex: 1; min-width: 0; }
+  .rs :global(.select) { flex: 1; min-width: 0; }
   /* the formula fills the rest of the tab */
   .hd { display: inline-flex; align-items: center; gap: 6px; }
   .lang { margin-left: 4px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 10.5px; font-weight: 400; color: var(--muted); cursor: help; }

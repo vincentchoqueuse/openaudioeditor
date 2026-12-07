@@ -6,6 +6,7 @@
   import { session as s, CAN_RECORD_SYSTEM } from './session.svelte.js';
   import Icon from './Icon.svelte';
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
 
   let box = $state(), mics = $state([]);
   const system = CAN_RECORD_SYSTEM;
@@ -35,10 +36,8 @@
       {:else}
         <div class="row">
           <span class="lab"></span>
-          <select class="select" value={s.recordDevice} onchange={(e) => (s.recordDevice = e.target.value)} aria-label="Microphone">
-            <option value="">The default microphone</option>
-            {#each mics as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
-          </select>
+          <Select value={s.recordDevice} onchange={(v) => (s.recordDevice = v)} label="Microphone"
+                  options={[{ value: '', label: 'The default microphone' }, ...mics.map((m) => ({ value: m.id, label: m.label }))]} />
         </div>
         {#if !system}<p class="note">System sound: Chrome or Edge only</p>{/if}
       {/if}
@@ -63,6 +62,6 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .16); font-size: 12px; }
   .row { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 8px; }
   .lab { color: var(--muted); }
-  .select { width: 100%; min-width: 0; }
+  .row :global(.select) { width: 100%; min-width: 0; }
   .note { margin: -2px 0 0 60px; font-size: 11px; color: var(--muted); }
 </style>

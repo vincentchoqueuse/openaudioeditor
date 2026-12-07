@@ -12,6 +12,7 @@
   import { sameSpan } from './markers.js';
   import { session as s } from './session.svelte.js';
   import Param from './Param.svelte';
+  import Select from './Select.svelte';
   import CropCard from './CropCard.svelte';
   import FilterView from './FilterView.svelte';
   import FilterDesign from './FilterDesign.svelte';
@@ -102,10 +103,8 @@
                 {#if bands.length}
                   <div class="irow">
                     <span class="lab" title="Band markers (the Markers tab): the filter takes the edges of the one chosen">Edges from</span>
-                    <select class="select small" value="" aria-label="Edges from a band marker" onchange={(e) => { const m = bands.find((x) => x.id === +e.target.value); if (m) s.fitBand(c.k, m); e.target.value = ''; }}>
-                      <option value="" disabled>A band marker…</option>
-                      {#each bands as m (m.id)}<option value={m.id}>{m.name} · {s.markerText(m)}</option>{/each}
-                    </select>
+                    <Select class="small" value={null} placeholder="A band marker…" label="Edges from a band marker" onchange={(m) => s.fitBand(c.k, m)}
+                            options={bands.map((m) => ({ value: m, label: `${m.name} · ${s.markerText(m)}` }))} />
                   </div>
                 {/if}
               {/if}
@@ -127,10 +126,8 @@
                     </div>
                     <span class="acts">
                       {#if ranges.length && regions.length < 4}
-                        <select class="select small" value="" aria-label="Learn from an interval" onchange={(e) => { const m = f.markers.find((x) => x.id === +e.target.value); if (m) s.useNoiseRange(m, c.k); e.target.value = ''; }}>
-                          <option value="" disabled>Add an interval…</option>
-                          {#each ranges as m (m.id)}<option value={m.id}>{m.name} · {s.markerText(m)}</option>{/each}
-                        </select>
+                        <Select class="small" value={null} placeholder="Add an interval…" label="Learn from an interval" onchange={(m) => s.useNoiseRange(m, c.k)}
+                                options={ranges.map((m) => ({ value: m, label: `${m.name} · ${s.markerText(m)}` }))} />
                       {/if}
                       <button class="btn ghost small learn" disabled={!f.sel} onclick={s.learnNoise} title="The selection as an interval marker (Noise 1…), learnt from (up to 4 parts)"><Icon name="denoise" size={12} />Learn the selection</button>
                     </span>
@@ -161,7 +158,7 @@
   .noise .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .noise .learn { display: inline-flex; align-items: center; gap: 6px; }
   .noise .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .noise .select.small { height: 26px; font-size: 11.5px; max-width: 190px; }
+  .noise :global(.select.small) { height: 26px; font-size: 11.5px; max-width: 190px; }
   .noise .dot { width: 8px; height: 8px; border-radius: 2px; }
   .noise .chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 2px 4px 2px 8px; border-radius: 10px; background: var(--faint); box-shadow: 0 0 0 1px var(--line); font-size: 11px; }
   .noise .chip button { display: inline-flex; padding: 2px; border-radius: 50%; color: var(--muted); }

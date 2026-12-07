@@ -144,7 +144,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │                   Overview, AnalyseStack, Spectrum, SubspaceSettings, SidePanel, ProcessingStack,
 │                   FilterView, FilterDesign, AnalysisPanel, AnalysisSettings, EmdSettings, InstSettings, FormulaPanel, SourcePanel,
 │                   MarkersPanel, DataImport, SpectrumFrames, Busy,
-│                   CommandPalette, RecipeView, ShortcutsDialog, LinesDialog, Param, Seg, Meter, Menu, Icon (.svelte)
+│                   CommandPalette, RecipeView, ShortcutsDialog, LinesDialog, Param, Seg, Select, Meter, Menu, Icon (.svelte)
 └── .github/
     ├── workflows/ci.yml        # fmt, clippy, cargo test, wasm build, node smoke test, web build
     ├── workflows/pages.yml     # build + deploy to GitHub Pages
@@ -911,7 +911,8 @@ key, a gear — never on screen by default.
   | Component   | Used for                                          |
   |-------------|---------------------------------------------------|
   | `Seg`       | a mode among a few words (fade curve: linear / log / S) |
-  | `Param`     | label · control · value in its unit (a select past four choices) |
+  | `Param`     | label · control · value in its unit (a `Select` past four choices) |
+  | `Select`    | a choice in a list (never the browser's `<select>`: drawn by each browser its own way). A button and its list in the theme's colours, the list a popover over the page; groups, a placeholder for a list that only acts; a select's keys |
   | `Menu`      | every menu (the top bar's, Add effect, Add a representation) |
   | `Icon`      | 16×16 SVG paths named in `lib/icons.js`           |
 

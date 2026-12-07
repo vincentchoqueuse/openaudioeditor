@@ -5,6 +5,7 @@
 <script>
   import { session as s } from './session.svelte.js';
   import Seg from './Seg.svelte';
+  import Select from './Select.svelte';
   import { SCALES } from './freqscale.js';
   import { COLORMAPS, gradient, shownMap } from './colormap.js';
   import { theme } from './theme.svelte.js';
@@ -54,11 +55,8 @@
 <div class="ptable">
   <div class="param">
     <span class="label">Method</span>
-    <select class="select" value={m} onchange={(e) => pick(+e.target.value)} aria-label="Method" title={METHODS[m]?.help}>
-      {#each FAMILIES as [family, methods]}
-        <optgroup label={family}>{#each methods as x (x.id)}<option value={x.id}>{x.label}</option>{/each}</optgroup>
-      {/each}
-    </select>
+    <Select value={m} onchange={pick} label="Method" title={METHODS[m]?.help}
+            options={FAMILIES.flatMap(([group, methods]) => methods.map((x) => ({ value: x.id, label: x.label, group })))} />
   </div>
 </div>
 {/if}
@@ -73,9 +71,7 @@
     {#if isCwt(m)}
       <div class="param" title={wv.help}>
         <span class="label">Wavelet</span>
-        <select class="select" value={sp.wavelet ?? 0} onchange={(e) => (sp.wavelet = +e.target.value)} aria-label="Wavelet">
-          {#each WAVELETS as w (w.id)}<option value={w.id}>{w.label}</option>{/each}
-        </select>
+        <Select value={sp.wavelet ?? 0} onchange={(v) => (sp.wavelet = v)} label="Wavelet" options={WAVELETS.map((w) => ({ value: w.id, label: w.label }))} />
       </div>
       {#if wv.key}
         <div class="param" class:changed={wval !== wv.def} title={wv.help}>
@@ -99,9 +95,8 @@
     {#if m === 7}
       <div class="param" title="Time smoothing (Hann): longer = fewer interference terms, coarser in time">
         <span class="label">Smoothing</span>
-        <select class="select" value={Math.min(sp.smooth, sp.win)} onchange={(e) => (sp.smooth = +e.target.value)} aria-label="Time smoothing">
-          {#each SMOOTHINGS.filter((n) => n <= sp.win) as n}<option value={n}>{n} · {ms(n, rate)}</option>{/each}
-        </select>
+        <Select value={Math.min(sp.smooth, sp.win)} onchange={(v) => (sp.smooth = v)} label="Time smoothing"
+                options={SMOOTHINGS.filter((n) => n <= sp.win).map((n) => ({ value: n, label: `${n} · ${ms(n, rate)}` }))} />
       </div>
     {/if}
   </div>
@@ -113,21 +108,18 @@
   <div class="ptable">
     <div class="param" title="The lowest note sought: its period must fit in the frame">
       <span class="label">Lowest</span>
-      <select class="select" value={nearestNote(PITCH_LOW, sp.pitchMin).hz} onchange={(e) => { sp.pitchMin = +e.target.value; if (rate / sp.pitchMin >= sp.pitchFrame) sp.pitchFrame = PITCH_FRAMES.find((k) => k > rate / sp.pitchMin) ?? 8192; }} aria-label="Lowest note">
-        {#each PITCH_LOW as n}<option value={n.hz}>{n.name} · {n.hz.toFixed(1)} Hz</option>{/each}
-      </select>
+      <Select value={nearestNote(PITCH_LOW, sp.pitchMin).hz} label="Lowest note" options={PITCH_LOW.map((n) => ({ value: n.hz, label: `${n.name} · ${n.hz.toFixed(1)} Hz` }))}
+              onchange={(v) => { sp.pitchMin = v; if (rate / sp.pitchMin >= sp.pitchFrame) sp.pitchFrame = PITCH_FRAMES.find((k) => k > rate / sp.pitchMin) ?? 8192; }} />
     </div>
     <div class="param" title="The highest note sought">
       <span class="label">Highest</span>
-      <select class="select" value={nearestNote(PITCH_HIGH, sp.pitchMax).hz} onchange={(e) => (sp.pitchMax = +e.target.value)} aria-label="Highest note">
-        {#each PITCH_HIGH.filter((n) => n.hz < rate / 2) as n}<option value={n.hz}>{n.name} · {n.hz.toFixed(0)} Hz</option>{/each}
-      </select>
+      <Select value={nearestNote(PITCH_HIGH, sp.pitchMax).hz} onchange={(v) => (sp.pitchMax = v)} label="Highest note"
+              options={PITCH_HIGH.filter((n) => n.hz < rate / 2).map((n) => ({ value: n.hz, label: `${n.name} · ${n.hz.toFixed(0)} Hz` }))} />
     </div>
     <div class="param" title="YIN's frame: longer = steadier on low notes, coarser in time (the hop is a quarter of it)">
       <span class="label">Frame</span>
-      <select class="select" value={sp.pitchFrame} onchange={(e) => (sp.pitchFrame = +e.target.value)} aria-label="pYIN frame">
-        {#each PITCH_FRAMES.filter((k) => k > rate / sp.pitchMin) as k}<option value={k}>{k} · {ms(k, rate)}</option>{/each}
-      </select>
+      <Select value={sp.pitchFrame} onchange={(v) => (sp.pitchFrame = v)} label="pYIN frame"
+              options={PITCH_FRAMES.filter((k) => k > rate / sp.pitchMin).map((k) => ({ value: k, label: `${k} · ${ms(k, rate)}` }))} />
     </div>
     <div class="param">
       <span class="label">Notes</span>
@@ -146,9 +138,7 @@
 <div class="ptable">
   <div class="param" title={isCwt(m) ? 'The frame the wavelets are computed in: its length sets the lowest frequency' : isWv(m) ? 'The lag window: the frequency smoothing of the Wigner-Ville' : 'The analysis window: longer = finer in frequency, coarser in time'}>
     <span class="label">Length</span>
-    <select class="select" value={sp.win} onchange={(e) => (sp.win = +e.target.value)} aria-label="{winLabel} length">
-      {#each LENGTHS as n}<option value={n}>{n} · {ms(n, rate)}</option>{/each}
-    </select>
+    <Select value={sp.win} onchange={(v) => (sp.win = v)} label="{winLabel} length" options={LENGTHS.map((n) => ({ value: n, label: `${n} · ${ms(n, rate)}` }))} />
   </div>
   {#if isCwt(m)}
     <div class="param" title="Below this frequency the wavelet no longer fits in the frame: lengthen the frame, or take a shorter wavelet">
