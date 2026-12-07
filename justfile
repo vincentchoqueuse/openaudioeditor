@@ -37,6 +37,7 @@ test: wasm
     node web/test_markers.mjs
     node web/test_codeplan.mjs
     node web/test_store.mjs
+    node web/test_sw.mjs
 
 # tfr against Python references (NumPy, SciPy, librosa, ssqueezepy, PyWavelets, TFTB):
 # writes tfr/validation/REPORT.md. Once: pip install -r tfr/validation/requirements.txt

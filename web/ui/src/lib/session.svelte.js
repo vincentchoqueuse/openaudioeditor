@@ -7,6 +7,7 @@ import { untrack } from 'svelte';
 import { theme } from './theme.svelte.js';
 import { Engine } from './engine.js';
 import { remembered, remember } from './prefs.js';
+import { offline } from './offline.js';
 import { download } from './download.js';
 import { newRep, defaultReps, defaultsOf, readReps, VIEWS_REV, repName, repSummary, spectrumScopes } from './reps.js';
 import { figure } from './figure.js';
@@ -80,6 +81,8 @@ class Session {
   keeping = $state(remembered('oaeditor.keep', true));
   kept = $state(false);
   #keepTimer = null;
+  // a new version of the page is ready (offline.js): the function that reloads on it, shown as a notice with its button
+  update = $state(null);
   get recordLabel() { return this.recordSource === 'system' && CAN_RECORD_SYSTEM ? 'Record the system sound' : 'Record'; }
   // what is heard and drawn, to compare: -1 the sound as processed, -2 before (every effect off), k effect k alone
   monitor = $state(-1);
@@ -122,11 +125,9 @@ class Session {
       });
     });
     // the page left (closed, reloaded, put behind): written at once
-    globalThis.addEventListener?.('visibilitychange', () => {
-      if (document.visibilityState !== 'hidden' || !this.kept) return;
-      clearTimeout(this.#keepTimer);
-      this.engine.call('keep', this.#said()).catch(() => {});
-    });
+    globalThis.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') this.keepNow(); });
+    // the page can be opened with no network, and says when a new version of it is there: reloading keeps the sounds
+    offline((reload) => { this.update = async () => { await this.keepNow(); reload(); }; });
   }
 
   // ---- start ----
@@ -173,6 +174,13 @@ class Session {
   // ---- kept for the next visit ----
 
   #said() { return [this.files.map((f) => ({ pid: f.pid, ui: uiOf(f) })), this.cur]; }
+
+  // what is open written now, the changes still waiting first (answered once it is all in the storage)
+  keepNow = async () => {
+    if (!this.kept) return;
+    clearTimeout(this.#keepTimer);
+    await this.engine.call('keep', this.#said()).catch(() => {});
+  };
 
   // the sounds of the last visit, as they were left (their effects done again; the undo history starts again) → how
   // many came back. Asked with sounds open already (keeping switched on), the storage starts again from those.

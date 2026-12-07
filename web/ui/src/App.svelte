@@ -109,6 +109,7 @@
     <SidePanel />
     <Busy />
     {#if s.toast}<div class="toast {s.toast.kind}" role="status">{s.toast.text}</div>{/if}
+    {#if s.update}<div class="toast update" role="status">A new version is ready <button onclick={s.update} title="Load the page again on the new version; the open sounds are kept">Reload</button></div>{/if}
     {#if s.shortcutsOpen}<ShortcutsDialog />{/if}
     {#if s.linesList}<LinesDialog />{/if}
     {#if s.dataImport}<DataImport />{/if}

@@ -44,7 +44,7 @@ editing. Never copy its synth-specific parts.
 | Audio        | Web Audio: `AudioWorklet` for playback/recording, `AnalyserNode` for meters |
 | Tooling      | `just` (task runner), npm (`package-lock.json`)                          |
 | Tests        | `cargo test` for the engine; `node web/test_*.mjs` smoke tests on the real `.wasm` |
-| Hosting      | GitHub Pages, deployed by GitHub Actions on every push to `main`         |
+| Hosting      | GitHub Pages, deployed by GitHub Actions on every push to `main`; a service worker makes the page work offline and installable |
 
 Runtime dependencies: as close to zero as possible (OASynth ships Svelte and little else).
 No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
@@ -107,9 +107,10 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
 │   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
+│   ├── test_sw.mjs             # sw.js on a cache in memory: a build cached whole, served from it, the old one removed
 │   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
 │   └── ui/                     # Vite + Svelte app
-│       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build
+│       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build, fills sw.js with the build's files
 │       ├── public/             # served as is (workers and worklets cannot be bundled)
 │       │   ├── wasm-api.js         # Editor / Analysis classes over the raw ABIs (shared with Node tests)
 │       │   ├── engine-worker.js    # Worker: owns editor.wasm and all PCM, feeds the player, Opus export, plans the analyses
@@ -117,7 +118,9 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       │   ├── player-worklet.js   # AudioWorkletProcessor: plays the blocks the worker sends
 │       │   ├── recorder-worklet.js # AudioWorkletProcessor: captures raw PCM
 │       │   ├── generator-worker.js # Worker: runs a formula's signal(t), apart from the page
-│       │   └── store.js            # the open sounds kept in the browser's own storage (OPFS), used by the engine worker
+│       │   ├── store.js            # the open sounds kept in the browser's own storage (OPFS), used by the engine worker
+│       │   ├── sw.js               # service worker: the built site cached whole, so the page opens with no network
+│       │   └── manifest.webmanifest, icon.svg, icon-*.png, apple-touch-icon.png   # the page as an installable app
 │       └── src/
 │           ├── App.svelte      # layout, keyboard, drop
 │           ├── app.css         # tokens + shared styles, taken from OASynth's
@@ -134,7 +137,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │               ├── theme.svelte.js, prefs.js, keys.js, icons.js, timefmt.js (times, rates,
 │               │   channels, frequencies as they read, and typed: parseFreq), draw.js (canvases,
 │               │   envelopes, marker lines / spans / tags), fields.js (Enter commits), colormap.js,
-│               │   freqscale.js, slider.js, download.js, links.js, methods.js (the TF methods),
+│               │   freqscale.js, slider.js, download.js, links.js, offline.js (registers sw.js), methods.js (the TF methods),
 │               │   operations.js, stages.js, reps.js, eqcurve.js, filterdesign.js (the Filter's
 │               │   responses and exports), clipboard.js
 │               └── TopBar, SignalList, ViewTitle, EditView, CodeView, CodeEditor, Waveform,
@@ -308,6 +311,25 @@ just check      # everything that must pass before handing back:
 - **Settings → Sounds**: Kept (at first) or Forgotten, which removes what was kept (`session.setKeeping`).
 - `web/test_store.mjs` runs `store.js` on a directory in memory with the real engine: a project comes back to the
   sample, shared audio is written once, a closed sound's files go, a damaged one is dropped, no room is said.
+
+### Offline and installable (`public/sw.js`, `lib/offline.js`, `public/manifest.webmanifest`)
+
+- **Once opened, the page opens again with no network**, and the browser offers to install it as an app (its own
+  window and icon). No dependency: the service worker is some thirty lines.
+- **One cache per build.** `vite.config.js` (`offline`, at the end of `vite build`) writes into `sw.js` every file
+  of `dist` and a version made from their contents. At install the worker fetches them all (past the HTTP cache)
+  into `oaeditor-<version>`; it then answers the page and its files from that cache alone, and leaves the rest to
+  the network. So a visit never mixes two builds, though the workers and the `.wasm` keep their names.
+- **A new build waits**: its worker fills its own cache beside the old one, and the page says "A new version is
+  ready · Reload" (`session.update`). Reload writes the open sounds (`keepNow`), tells the worker to take over
+  (`skipWaiting`), and loads the page again; the old cache is removed. Another tab still open on the old page gets
+  the same notice (its Reload only reloads).
+- **Not in dev**: `offline.js` registers only on the built site (`import.meta.env.PROD`). To try it:
+  `npm --prefix web/ui run build`, then `npm --prefix web/ui run preview`.
+- **Icons**: `icon.svg` is the drawing (the favicon's two bars on the dark theme's background); the PNG are it at
+  192 and 512 px, a full-bleed 512 (`maskable`) and a 180 px one for iOS, rendered once with ImageMagick.
+- `web/test_sw.mjs` runs `sw.js` on a cache storage in memory: a build cached whole, the page and its files from
+  the cache, the network for the rest, the old cache removed when the new build takes over, and only then.
 
 ### The JSON: processing catalog and recipe (as OASynth's descriptor tables)
 
@@ -1002,6 +1024,7 @@ key, a gear — never on screen by default.
   export WAV / Opus / recipe, themes, shortcuts
 - [x] Sounds from a formula: signal(t) in JavaScript, run apart in a worker, made again on Apply, the synthetic data to start from, shared by a link
 - [x] The open sounds kept in the browser's storage and back at the next visit (OPFS; effects done again)
+- [x] Offline and installable (a service worker caching each build whole, a manifest)
 - [x] Analyses in their own workers (1 to 4), a tile shared between them
 - [ ] Recipe replay on other files (batch)
 - [x] tfr library: STFT, reassignment (classical, Levenberg-Marquardt), synchrosqueezing,
