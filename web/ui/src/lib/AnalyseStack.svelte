@@ -130,7 +130,7 @@
       </div>
       {#if r}
         {#if notice(r)}<span class="meta small warn">{notice(r)}</span>{/if}
-        <button class="ibtn" onclick={() => s.exportImage('view')} title="Save this view as an image (PNG), with its axes{r.kind === 'tf' ? ' and colour bar' : ''}" aria-label="Save {repName(r)} as an image"><Icon name="image" size={14} /></button>
+        <button class="ibtn" onclick={(e) => (e.altKey ? s.copyImage('view') : s.exportImage('view'))} title="Save this view as an image (PNG), with its axes{r.kind === 'tf' ? ' and colour bar' : ''} · Alt-click: copy it instead" aria-label="Save {repName(r)} as an image"><Icon name="image" size={14} /></button>
         <button class="ibtn" onclick={settings} title="Settings and other views{r.kind === 'tf' || r.kind === 'modes' || r.kind === 'inst' ? ` · ${cost(r)}` : ` · ${scope(r)}`}" aria-label="Settings of {repName(r)}"><Icon name="settings" size={14} /></button>
       {/if}
     </div>

@@ -29,7 +29,7 @@
     ...[c.wav24, c.wav16, c.wav32, c.opus128, c.opus64].map(m),
     '-',
     { heading: 'Images' },
-    m(c.imageWave), m(c.imageView),
+    m(c.imageWave), m(c.imageView), m(c.copyWave), m(c.copyView),
     '-',
     m(c.exportMarkers),
     m(c.recipe),

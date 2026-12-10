@@ -753,29 +753,47 @@ class Session {
     }
   }
 
-  // a view saved as an image (figure.js): 'wave' (the waveform) or 'view' (the representation shown under it)
+  // A view as an image (figure.js): 'wave' (the waveform) or 'view' (the representation shown under it). Given at
+  // once (the image itself a promise), so the clipboard is written within the click that asked. Throws when nothing
+  // is drawn.
+  #figure(which) {
+    const f = this.file, r = which === 'view' ? this.activeRep : null;
+    const src = which === 'wave' ? document.querySelector('.wavewrap canvas')
+      : r?.kind === 'spectrum' || r?.kind === 'cepstrum' ? document.querySelector('.reps .spec canvas') : document.querySelector('.reps .wave canvas');
+    if (!src || (which === 'view' && !r)) throw new Error('Nothing drawn yet');
+    const v = f.view;
+    const span = `${fmtTime(v.start, f.rate)} – ${fmtTime(Math.min(f.length, v.start + v.span), f.rate)}`;
+    const what = which === 'wave' ? `Waveform · ${span} · amplitude${f.unit ? ` in ${f.unit}` : ': 1 = full scale'}`
+      : r.kind === 'spectrum' ? `Spectrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · ${dbRef(f)}${r.density ? '/Hz' : ''}`
+      : r.kind === 'cepstrum' ? `Cepstrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · quefrency in ms`
+        : `${repName(r)} · ${repSummary(r, f.rate, f.channels)} · ${span}${r.kind === 'tf' ? ` · ${dbRef(f)}` : ''}`;
+    const blob = figure(src, {
+      title: f.name, subtitle: what, plot: +src.dataset.plot || src.width,
+      time: which === 'view' && r?.kind !== 'spectrum' && r?.kind !== 'cepstrum' ? { start: v.start, span: v.span, rate: f.rate } : null,
+      cbar: r?.kind === 'tf' ? { map: r.cmap, floor: r.floorDb, top: r.topDb, unit: dbRef(f) } : null,
+    });
+    return { blob, name: `${f.name} - ${which === 'wave' ? 'waveform' : repName(r).toLowerCase()}.png`.replace(/[^\p{L}\p{N} ._-]/gu, '') };
+  }
+
+  // saved as a file
   exportImage = async (which = 'view') => {
-    const f = this.file;
-    if (!f) return;
+    if (!this.file) return;
     await this.guard(async () => {
-      const r = which === 'view' ? this.activeRep : null;
-      const src = which === 'wave' ? document.querySelector('.wavewrap canvas')
-        : r?.kind === 'spectrum' || r?.kind === 'cepstrum' ? document.querySelector('.reps .spec canvas') : document.querySelector('.reps .wave canvas');
-      if (!src) throw new Error('Nothing drawn to save yet');
-      const v = f.view;
-      const span = `${fmtTime(v.start, f.rate)} – ${fmtTime(Math.min(f.length, v.start + v.span), f.rate)}`;
-      const what = which === 'wave' ? `Waveform · ${span} · amplitude${f.unit ? ` in ${f.unit}` : ': 1 = full scale'}`
-        : r.kind === 'spectrum' ? `Spectrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · ${dbRef(f)}${r.density ? '/Hz' : ''}`
-        : r.kind === 'cepstrum' ? `Cepstrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · quefrency in ms`
-          : `${repName(r)} · ${repSummary(r, f.rate, f.channels)} · ${span}${r.kind === 'tf' ? ` · ${dbRef(f)}` : ''}`;
-      const blob = await figure(src, {
-        title: f.name, subtitle: what, plot: +src.dataset.plot || src.width,
-        time: which === 'view' && r?.kind !== 'spectrum' && r?.kind !== 'cepstrum' ? { start: v.start, span: v.span, rate: f.rate } : null,
-        cbar: r?.kind === 'tf' ? { map: r.cmap, floor: r.floorDb, top: r.topDb, unit: dbRef(f) } : null,
-      });
-      const name = `${f.name} - ${which === 'wave' ? 'waveform' : repName(r).toLowerCase()}.png`.replace(/[^\p{L}\p{N} ._-]/gu, '');
-      download(blob, name, 'image/png');
-      this.say(`Saved ${name}`);
+      const fig = this.#figure(which);
+      download(await fig.blob, fig.name, 'image/png');
+      this.say(`Saved ${fig.name}`);
+    });
+  };
+
+  // on the clipboard, to paste in a slide or a document (the same figure as the file)
+  copyImage = async (which = 'view') => {
+    if (!this.file) return;
+    await this.guard(async () => {
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('This browser cannot copy an image: save it as a file instead');
+      const fig = this.#figure(which);
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': fig.blob })]); }
+      catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'The browser did not allow the copy: save the image as a file instead' : e.message); }
+      this.say('Image copied: paste it where you want');
     });
   };
 

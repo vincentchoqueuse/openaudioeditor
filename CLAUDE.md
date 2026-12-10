@@ -827,7 +827,10 @@ key, a gear — never on screen by default.
 - **Images** (`figure.js`): the Export menu's Image of the waveform and Image of the view shown,
   or the picture button beside a view's gear: a PNG with the sound's name, a line of what is
   drawn (method, settings, unit, stretch), the view, a time axis under a time-frequency view, the
-  colour bar with its levels and unit, the date.
+  colour bar with its levels and unit, the date. **Copied instead of saved** (the Export menu's Copy the
+  waveform / the view shown, the palette, Alt-click on the picture button; `session.copyImage`): the same figure
+  on the clipboard, to paste in a slide — a `ClipboardItem` holding the image as a promise, written within the
+  click (Safari asks for that); a browser without it, or that refuses, says so.
 - **Data** (`dataimport.js`, `DataImport.svelte`): a table (comma, semicolon with a decimal
   comma, tab or spaces; a header or not; # and % lines skipped) or a NumPy array (float or
   integer, 1-D or 2-D, C or Fortran order, the channels as the short dimension). The dialog
