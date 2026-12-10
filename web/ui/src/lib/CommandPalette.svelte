@@ -28,6 +28,11 @@
     for (const e of [...s.effects].sort((a, b) => used(a) - used(b)))
       items.push({ group: 'effect', icon: e.icon, label: e.name, hint: `Add effect, ${on}`, kbd: e.key || '', run: () => s.addEffect(e), disabled: !f,
         take: (args) => { const got = effectArgs(e, args); return got && { label: `${e.name} · ${got.text}`, run: () => s.addEffect(e, got.set) }; } });
+    // the effects of another open sound, as settings copied from it (first while this one has none)
+    const others = s.files.map((x, i) => ({ x, i, fx: (x.ops ?? []).filter((op) => op.op === 'effect') })).filter((o) => o.x !== f && o.fx.length)
+      .map(({ x, i, fx }) => ({ group: 'effect', icon: 'stack', label: `Effects of ${x.name}`, disabled: !f,
+        hint: `Add its ${fx.length}: ${fx.map((op) => s.effects.find((e) => e.id === op.effect)?.name ?? op.effect).join(', ')}`, run: () => s.copyEffects(i) }));
+    if (f?.ops?.some((op) => op.op === 'effect')) items.push(...others); else items.unshift(...others);
     // the crop: done first, before every effect (its card at the top of the stack)
     items.push({ group: 'effect', icon: 'selrange', label: 'Crop', hint: f?.sel ? 'To the selection' : 'Keep a part of the file', run: s.addCrop, disabled: !f || f.gen != null });
     for (const r of s.reps) items.push({ group: 'view', icon: repIcon(r), label: `Show ${repName(r)}`, hint: 'Representation', run: () => s.showRep(r.id), disabled: !f });

@@ -921,6 +921,32 @@ class Session {
     return this.addEffect(last.e);
   };
 
+  // The effects of another open sound (`from`: its place in the list), added to this one in their order, as settings
+  // copied from one photo to another: one made on the whole sound covers this one whole, one made on a part keeps
+  // its times (left out when it is past the end); the edits (cut, paste…) are not copied.
+  copyEffects = async (from) => {
+    const f = this.file, src = this.files[from];
+    if (!f || !src || src === f) return;
+    const k = f.rate / src.rate;
+    let n = 0, left = 0;
+    await this.#panelRun(() => this.guard(async () => {
+      for (const op of $state.snapshot(src.ops) ?? []) {
+        const e = op.op === 'effect' && this.effects.find((x) => x.id === op.effect);
+        if (!e) continue;
+        const whole = op.start === 0 && op.end >= src.length;
+        const a = whole ? 0 : Math.min(Math.round(op.start * k), f.length), b = whole ? f.length : Math.min(Math.round(op.end * k), f.length);
+        if (b <= a) { left++; continue; }
+        const v = e.params.map((q) => op.params?.[q.id] ?? q.default);
+        this.refresh(await this.engine.call('effect', [f.pid, a, b, op.effect, v]));
+        if (op.on === false) this.refresh(await this.engine.call('setEffect', [f.pid, f.ops.length - 1, a, b, false, v, false]));
+        n++;
+      }
+      this.#lastK = null;
+      this.stage = 'process';
+      this.say(n ? `${n} effect${n > 1 ? 's' : ''} of ${src.name} added${left ? ` · ${left} past the end left out` : ''}` : `No effect of ${src.name} fits this sound`);
+    }));
+  };
+
   toggleCard = (k) => {
     this.expanded = this.expanded.includes(k) ? this.expanded.filter((x) => x !== k) : [...this.expanded, k];
   };

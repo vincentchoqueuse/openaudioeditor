@@ -869,6 +869,10 @@ key, a gear — never on screen by default.
     finds it (`wav 24`).
   - **The effects used last come first** (`session.recentFx`, five, remembered), and **`.` does the last one again**
     on the selection, with the settings it was left at (`repeatEffect`; the palette's "Again: Gain −3 dB").
+  - **The effects of another open sound** ("Effects of interview.wav", first in Add effect while this sound has
+    none; `session.copyEffects`): added in their order, as settings copied from one photo to another — one made on
+    the whole sound covers this one whole, one made on a part keeps its times (left out past the end); the edits
+    are not copied.
 - **Sounds from code** (`generator.js`, `FormulaPanel`, `public/generator-worker.js`; "Code" in
   the page, with the code icon; "formula" in the code): the
   sound is the JavaScript of `signal(t, n)`, called once per sample (t in seconds, n its index;
