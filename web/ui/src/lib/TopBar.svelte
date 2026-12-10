@@ -54,7 +54,7 @@
     <button class="play big" class:on={s.playing} onclick={s.togglePlay} disabled={!f} aria-label={s.playing ? 'Stop' : 'Play'}
             title="Play / stop: the selection, else from the cursor (Space)"><Icon name={s.playing ? 'stop' : 'play'} size={14} /></button>
     <button class="rec" class:on={s.recording} onclick={s.toggleRecord} aria-label={s.recording ? 'Stop recording' : s.recordLabel}
-            title="{s.recording ? 'Stop recording' : `${s.recordLabel}: inserted at the cursor, or a new file (the source: Settings, bottom left)`} (R)"><Icon name={s.recording ? 'stop' : 'record'} size={12} /></button>
+            title="{s.recording ? 'Stop recording' : `${s.recordLabel}: a new sound (the source: Settings, bottom left)`} (R)"><Icon name={s.recording ? 'stop' : 'record'} size={12} /></button>
     {#if Math.abs(s.speed - 1) > 0.001 && f}
       <span class="speed mono" title="The sound card plays {Math.round(s.ctxRate)} samples a second: this {f.rate} Hz signal is heard {s.speed > 1 ? `${+s.speed.toFixed(2)} times faster` : `${+(1 / s.speed).toFixed(2)} times slower`} than it was taken (its pitch {s.speed > 1 ? 'higher' : 'lower'} by the same ratio)">×{s.speed >= 10 ? Math.round(s.speed) : +s.speed.toFixed(2)}</span>
     {/if}

@@ -604,7 +604,10 @@ class Session {
     await this.stop();
     if (!this.started) await this.start();
     await this.guard(async () => {
-      if (this.file) await this.engine.ensureRate(this.file.rate); else await this.engine.context();
+      // a recording is a sound of its own: at the rate of the one shown when that is an audio rate (the output is
+      // there already), else at 48 kHz (a recording at the 250 Hz of a data file would be none)
+      const r = this.file?.rate;
+      if (r >= 44100 && r <= 192000) await this.engine.ensureRate(r); else if (r) await this.engine.ensureRate(48000); else await this.engine.context();
       const state = { label: '', peaks: [], frames: 0, peak: 0, rate: this.engine.ctx.sampleRate };
       const system = this.recordSource === 'system' && CAN_RECORD_SYSTEM;
       this.#rec = await this.engine.record((b) => {
@@ -625,22 +628,11 @@ class Session {
     const { rate, chans } = await rec.stop();
     this.recording = null;
     if (!chans[0].length) return;
+    // always a new sound, never added to the one shown: Recording N, N past every one there is
     await this.guard(async () => {
-      const f = this.file;
-      if (f) {
-        const at = f.sel ? f.sel.a : f.cursor;
-        const before = f.length;
-        this.#lastK = null;
-        const info = await this.engine.call('insertPcm', [f.pid, at, rate, chans, 1], chans.map((c) => c.buffer));
-        this.refresh(info);
-        f.sel = { a: at, b: at + (info.length - before) };
-        f.cursor = at;
-        this.say('Recording inserted at the cursor (Undo removes it)');
-      } else {
-        const info = await this.engine.call('openPcm', [rate, chans], chans.map((c) => c.buffer));
-        const n = this.files.filter((x) => x.name.startsWith('Recording')).length + 1;
-        this.addFile(`Recording ${n}`, info);
-      }
+      const info = await this.engine.call('openPcm', [rate, chans], chans.map((c) => c.buffer));
+      const n = Math.max(0, ...this.files.map((x) => +(/^Recording (\d+)$/.exec(x.name)?.[1] ?? 0))) + 1;
+      this.addFile(`Recording ${n}`, info);
     });
   }
 

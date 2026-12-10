@@ -254,8 +254,10 @@ just check      # everything that must pass before handing back:
     latency, Bluetooth included, is taken out), and the session redraws it every display frame
     (`requestAnimationFrame`), a loop wrapping. No `SharedArrayBuffer` is involved.
 - **Recorder worklet**: posts raw `Float32Array` blocks (with their peak, for the meter) to
-  the page; at stop they are concatenated and sent to the worker as one new source,
-  inserted at the cursor (or opened as a new file).
+  the page; at stop they are concatenated and sent to the worker as one new source, opened as
+  a new sound ("Recording N"), never added to the one shown. It is taken at the rate of the
+  sound shown when that is an audio rate (44.1 kHz and up: the output is there already), else
+  at 48 kHz.
 - Output chain: player → `AnalyserNode` (Out meter) → listening-volume `GainNode` →
   destination. The volume is outside the engine and never changes the exported audio.
 
@@ -989,7 +991,7 @@ key, a gear — never on screen by default.
 | `Home` / `End`          | Go to start / end                      |
 | `Page Up` / `Page Down` | The view one screen back / on          |
 | `.`                     | The last effect again, as it was left  |
-| `R`                     | Start / stop recording                 |
+| `R`                     | Start / stop recording (a new sound)   |
 | `O` / `P` / `V` / `K`   | Right panel: Source / Effects / View / Markers |
 | `M`                     | A marker at the cursor (a selection: an interval) |
 | `B` (held)              | Before: no effect, heard and drawn     |

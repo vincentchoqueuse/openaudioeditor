@@ -458,7 +458,6 @@ const ops = {
     return newProject(ed.sourceRate(sid), ed.sourceChannels(sid), sid);
   },
   openPcm: (rate, chans) => newProject(rate, chans.length, ed.sourcePcm(rate, chans)),
-  insertPcm: changes((pid, at, rate, chans, kind = 1) => { ed.insert(pid, at, ed.sourcePcm(rate, chans), kind); return ed.info(pid); }),
   close: (pid) => {
     const key = projects.get(pid)?.key;
     ed.projectClose(pid);

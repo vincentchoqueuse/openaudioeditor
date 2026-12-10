@@ -8,7 +8,7 @@
   const WORDS = {
     tile: 'Computing the view', modes: 'Decomposing into modes (EMD)', spectrum: 'Computing the spectrum', subspace: 'Fitting the lines (MUSIC / ESPRIT)',
     effect: 'Applying the effect', setEffect: 'Applying the effect', removeOp: 'Updating', setCrop: 'Cropping', openWav: 'Opening the file', openPcm: 'Opening',
-    exportWav: 'Exporting', resample: 'Resampling', exportOpus: 'Exporting (Opus)', insertPcm: 'Inserting the recording', edit: 'Editing', filterDesign: 'Designing the filter',
+    exportWav: 'Exporting', resample: 'Resampling', exportOpus: 'Exporting (Opus)', edit: 'Editing', filterDesign: 'Designing the filter',
     restore: 'Bringing back your sounds', undo: 'Undoing', redo: 'Redoing', peaks: 'Drawing', samples: 'Drawing', basePeaks: 'Drawing',
   };
   let now = $state(performance.now());

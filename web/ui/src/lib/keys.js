@@ -21,7 +21,7 @@ export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const SHORTCUTS = [
   ['Space', 'Play / stop (the selection, else from the cursor)'],
   [`${MOD}O`, 'Open files'],
-  ['R', 'Start / stop recording (inserted at the cursor)'],
+  ['R', 'Start / stop recording (a new sound)'],
   [`${MOD}X  ${MOD}C  ${MOD}V`, 'Cut, copy, paste (replaces the selection)'],
   ['Delete', 'Delete the marker picked, else the selection'],
   ['T', 'Trim: keep only the selection'],
