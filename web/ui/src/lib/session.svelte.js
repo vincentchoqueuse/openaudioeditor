@@ -14,7 +14,7 @@ import { figure } from './figure.js';
 import { planCode, effectValues } from './codeplan.js';
 import { isData, parseData, channelsOf } from './dataimport.js';
 import { dbRef } from './units.js';
-import { newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue } from './markers.js';
+import { newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
 import { fmtTime, fmtRate } from './timefmt.js';
 
 const MIN_SPAN = 32; // frames across the whole width at the deepest zoom
@@ -480,6 +480,43 @@ class Session {
   // the zoom in Y back to the whole: the amplitude, the frequencies
   fitY = () => { const f = this.file; if (f) { f.amp = 1; f.band = null; } };
   zoomSel = () => { const f = this.file; if (f?.sel) this.setView(f.sel.a, f.sel.b - f.sel.a); };
+
+  // ---- the cursor by the keys ----
+
+  // The cursor to `frame`, as a text editor's caret: alone, the selection goes; `extend` (Shift), the selection runs
+  // from where the cursor was (its anchor: the cursor stays there) to `frame`. The view follows; what is playing
+  // goes on from there.
+  moveTo = async (frame, extend = false) => {
+    const f = this.file;
+    if (!f) return;
+    const x = Math.max(0, Math.min(f.length, Math.round(frame)));
+    if (extend) {
+      const anchor = f.sel ? (f.cursor === f.sel.b ? f.sel.b : f.sel.a) : f.cursor;
+      f.cursor = anchor;
+      f.sel = x === anchor ? null : { a: Math.min(anchor, x), b: Math.max(anchor, x) };
+    } else {
+      f.sel = null;
+      f.cursor = x;
+    }
+    const v = f.view;
+    if (x < v.start) this.setView(x - v.span * 0.1, v.span);
+    else if (x > v.start + v.span) this.setView(x - v.span * 0.9, v.span);
+    if (this.playing && !extend) { await this.stop(); await this.play(); }
+  };
+  // the end of the selection the keys move: the one the cursor is not at
+  #head(f) { return !f.sel ? f.cursor : f.cursor === f.sel.b ? f.sel.a : f.sel.b; }
+  // ← → : a step (a fiftieth of the view, so the zoom sets how fine); `jump` (Alt or Ctrl, as a word in a text): to
+  // the next marker, else the end of the sound. A selection without Shift: the cursor to its end on that side.
+  nudge = (dir, extend = false, jump = false) => {
+    const f = this.file;
+    if (!f) return;
+    const from = extend ? this.#head(f) : f.sel ? (dir < 0 ? f.sel.a : f.sel.b) : f.cursor;
+    if (f.sel && !extend && !jump) return this.moveTo(from);
+    const step = Math.max(1, Math.round(f.view.span / 50));
+    return this.moveTo(jump ? nextStop(stopsOf(f.markers, f.rate, f.length), from, dir) : from + dir * step, extend);
+  };
+  // Page Up / Down: the view one screen back or on
+  page = (dir) => { const f = this.file; if (f) this.setView(f.view.start + dir * f.view.span, f.view.span); };
 
   // the playhead follows what is heard, every frame of the display (engine.heardFrame: the output's latency taken
   // out), inside the range played (a loop wraps)

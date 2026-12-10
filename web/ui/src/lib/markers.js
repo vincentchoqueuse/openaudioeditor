@@ -1,6 +1,6 @@
 // markers.js — the markers of a sound, as data (no state, no page): their kinds, how a new one is named and
 // coloured, how they read in words, the JSON they export to and are read back from (checked), which interval an
-// effect's part is, and which survive a change of rate. The session (session.svelte.js) keeps them per sound and
+// effect's part is, which survive a change of rate, and where the cursor stops when it jumps (stopsOf). The session (session.svelte.js) keeps them per sound and
 // says what happened; MarkersPanel, Waveform and Spectrum show them. Tested by web/test_markers.mjs.
 //
 // A marker: { id, kind, at, to?, name, color }. kind: 'time' (at, s), 'range' (at → to, s: an interval of time)
@@ -28,6 +28,23 @@ export function newMarker(markers, id, kind, at, to = null, name = null) {
   if (isPair(kind) && !(to > at)) throw new Error('An interval needs its end after its start');
   const rank = markers.filter((m) => m.kind === kind).length + 1;
   return { id, kind, at, ...(isPair(kind) ? { to } : {}), name: name ?? `${PREFIX[kind]}${rank}`, color: COLORS[markers.length % COLORS.length] };
+}
+
+// where the cursor stops when it jumps along the sound (frames, in order, once each): its start, its end, every
+// time marker and both ends of every interval
+export function stopsOf(markers, rate, length) {
+  const at = [0, length];
+  for (const m of markers ?? []) {
+    if (!isTime(m.kind)) continue;
+    at.push(Math.round(m.at * rate));
+    if (isPair(m.kind)) at.push(Math.round(m.to * rate));
+  }
+  return [...new Set(at.filter((x) => x >= 0 && x <= length))].sort((a, b) => a - b);
+}
+// the stop after `from` (dir 1) or before it (dir -1); the last one that way when there is none further
+export function nextStop(stops, from, dir) {
+  if (dir > 0) return stops.find((x) => x > from) ?? stops[stops.length - 1] ?? from;
+  return stops.findLast((x) => x < from) ?? stops[0] ?? from;
 }
 
 // a marker's value in a field: a time as the editor writes it (at `rate`, in `unit`), or Hz

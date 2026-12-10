@@ -967,7 +967,10 @@ key, a gear — never on screen by default.
 | `Mod+Z` / `Mod+Shift+Z` | Undo / redo                            |
 | `Mod+A`                 | Select all                             |
 | `+` / `-`               | Zoom in / out                          |
+| `←` / `→`               | The cursor a step (a fiftieth of the view); with `Alt` or `Ctrl`: to the next marker |
+| `Shift` + `←` `→` `Home` `End` | Select from the cursor, as in a text (`session.moveTo`, `nudge`) |
 | `Home` / `End`          | Go to start / end                      |
+| `Page Up` / `Page Down` | The view one screen back / on          |
 | `R`                     | Start / stop recording                 |
 | `O` / `P` / `V` / `K`   | Right panel: Source / Effects / View / Markers |
 | `M`                     | A marker at the cursor (a selection: an interval) |

@@ -65,6 +65,12 @@
     if (s.main === 'code') return;
     if (k === 'r' && !mod) { s.toggleRecord(); return; }
     if (!f) return;
+    // the cursor as a text editor's caret: ← → a step, with Alt or Ctrl to the next marker, with Shift selecting
+    if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !e.metaKey) {
+      e.preventDefault();
+      s.nudge(e.code === 'ArrowLeft' ? -1 : 1, e.shiftKey, e.altKey || e.ctrlKey);
+      return;
+    }
     if (mod) {
       const act = { x: () => s.edit('cut'), c: () => s.edit('copy'), v: () => s.edit('paste'), a: s.selectAll, e: () => s.exportWav(24),
         z: e.shiftKey ? s.redo : s.undo, y: s.redo }[k];
@@ -83,7 +89,7 @@
     const fx = s.effects.find((x) => x.key && x.key.toLowerCase() === k);
     if (fx) { s.addEffect(fx); return; }
     const act = { t: () => s.edit('trim'), '+': () => s.zoom(1 / 2), '=': () => s.zoom(1 / 2), '-': () => s.zoom(2), '0': s.fit,
-      home: () => { f.sel = null; f.cursor = 0; s.setView(0, f.view.span); }, end: () => { f.sel = null; f.cursor = f.length; s.setView(f.length, f.view.span); } }[k];
+      home: () => s.moveTo(0, e.shiftKey), end: () => s.moveTo(f.length, e.shiftKey), pageup: () => s.page(-1), pagedown: () => s.page(1) }[k];
     if (act) { e.preventDefault(); act(); }
   }
 

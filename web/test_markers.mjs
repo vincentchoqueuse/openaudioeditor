@@ -2,7 +2,7 @@
 // the JSON written and read back (ms, bad entries left out), the interval an effect's part is, a change of rate.
 // Run: node web/test_markers.mjs
 import assert from 'node:assert/strict';
-import { KINDS, COLORS, isTime, isPair, newMarker, markerText, sameSpan, rangeAt, markersDoc, markerData, readMarkers, markersAtRate, valueText, readValue } from './ui/src/lib/markers.js';
+import { KINDS, COLORS, isTime, isPair, newMarker, markerText, sameSpan, rangeAt, markersDoc, markerData, readMarkers, markersAtRate, valueText, readValue, stopsOf, nextStop } from './ui/src/lib/markers.js';
 import { hitMarker, startDrag, dragTo } from './ui/src/lib/markertools.js';
 
 let id = 1;
@@ -88,4 +88,14 @@ d = startDrag(b, 'body', 'y', 600, 1, 24000);
 dragTo(d, 1200);
 assert.deepEqual([b.at, b.to], [1000, 2000], 'a band an octave up');
 
-console.log('markers ok: names, colours, words, JSON both ways, intervals, rates, fields, handles, whole moves');
+// where the cursor stops when it jumps: the ends of the sound, the time markers, both ends of an interval (no band)
+const stops = stopsOf([{ kind: 'time', at: 1 }, { kind: 'range', at: 0.5, to: 1 }, { kind: 'band', at: 100, to: 200 }, { kind: 'time', at: 9 }], 1000, 2000);
+assert.deepEqual(stops, [0, 500, 1000, 2000], 'in order, once each, none past the end');
+assert.equal(nextStop(stops, 500, 1), 1000);
+assert.equal(nextStop(stops, 501, -1), 500);
+assert.equal(nextStop(stops, 500, -1), 0);
+assert.equal(nextStop(stops, 2000, 1), 2000, 'at the end: it stays');
+assert.equal(nextStop(stops, 0, -1), 0);
+assert.deepEqual(stopsOf(null, 48000, 100), [0, 100]);
+
+console.log('markers ok: names, colours, words, JSON both ways, intervals, rates, fields, handles, whole moves, where the cursor stops');
