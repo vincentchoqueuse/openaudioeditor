@@ -106,6 +106,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
+│   ├── test_palette.mjs        # palette.js on the real catalog: words and values, an effect's values, times, ranking
 │   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
 │   ├── test_sw.mjs             # sw.js on a cache in memory: a build cached whole, served from it, the old one removed
 │   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
@@ -134,6 +135,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │               ├── figure.js           # a view saved as a PNG figure: title, axes, colour bar
 │               ├── markers.js          # the markers as data: kinds, names, words, JSON both ways, rates
 │               ├── codeplan.js         # the Code view's JSON checked and planned (what changes)
+│               ├── palette.js          # what the palette reads in what is typed: words, values, ranking
 │               ├── theme.svelte.js, prefs.js, keys.js, icons.js, timefmt.js (times, rates,
 │               │   channels, frequencies as they read, and typed: parseFreq), draw.js (canvases,
 │               │   envelopes, marker lines / spans / tags), fields.js (Enter commits), colormap.js,
@@ -859,6 +861,14 @@ key, a gear — never on screen by default.
   the edits, crop the source, learn the noise, the spectral lasso, playback, exports, the open
   files and the synthetic data, the Code view, times in samples, the
   theme, found by typing (each word anywhere, better at a word's start; ↑ ↓, Enter, Esc).
+  - **A value typed after a name sets it** (`palette.js`: the values are the words that end what is typed — a
+    number with or without a unit, a time): `gain -3`, `low cut 80`, `normalize -1` add the effect with its first
+    number settings, in the catalog's order (those that matter, a choice skipped; clamped; the row says what it
+    will do: "Low cut · frequency 80 Hz"); `go 1:23` puts the cursor there, `select 10 20` selects (Go to a time…
+    and Select… picked with no value write their word, the times to follow). A number that is part of a name still
+    finds it (`wav 24`).
+  - **The effects used last come first** (`session.recentFx`, five, remembered), and **`.` does the last one again**
+    on the selection, with the settings it was left at (`repeatEffect`; the palette's "Again: Gain −3 dB").
 - **Sounds from code** (`generator.js`, `FormulaPanel`, `public/generator-worker.js`; "Code" in
   the page, with the code icon; "formula" in the code): the
   sound is the JavaScript of `signal(t, n)`, called once per sample (t in seconds, n its index;
@@ -924,7 +934,7 @@ key, a gear — never on screen by default.
   1,5 kHz — the effects' settings, the markers, a data rate; what a setting shows types back).
   **Canvases once** (`lib/draw.js`): sized in device pixels, the theme's colours, the envelope,
   a marker's line, span and name tag. **Logic out of the components and the session when it
-  is pure** (`markers.js`, `codeplan.js`, `eqcurve.js`, `units.js`…), each with its Node test;
+  is pure** (`markers.js`, `codeplan.js`, `palette.js`, `eqcurve.js`, `units.js`…), each with its Node test;
   the session keeps the state and says what happened.
 - **Little text on screen**: what is shown is values, units and readouts; an explanation is
   the tooltip of what it explains (a setting, a button, a label), never a paragraph under it.
@@ -971,6 +981,7 @@ key, a gear — never on screen by default.
 | `Shift` + `←` `→` `Home` `End` | Select from the cursor, as in a text (`session.moveTo`, `nudge`) |
 | `Home` / `End`          | Go to start / end                      |
 | `Page Up` / `Page Down` | The view one screen back / on          |
+| `.`                     | The last effect again, as it was left  |
 | `R`                     | Start / stop recording                 |
 | `O` / `P` / `V` / `K`   | Right panel: Source / Effects / View / Markers |
 | `M`                     | A marker at the cursor (a selection: an interval) |

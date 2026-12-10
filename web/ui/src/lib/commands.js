@@ -54,6 +54,7 @@ export function commands(s, open) {
     unit: { label: s.unit === 'time' ? 'Times in samples' : 'Times in minutes:seconds', icon: 'settings', run: () => (s.unit = s.unit === 'time' ? 'samples' : 'time') },
     lasso: { label: s.lasso ? 'Spectral lasso off' : 'Spectral lasso: draw a shape on the spectrogram', icon: 'lasso', kbd: 'S',
       run: () => { s.lasso = !s.lasso; if (!s.lasso) s.shape = null; }, disabled: noFile },
+    again: { label: s.lastEffect ? `Again: ${s.lastEffect.text}` : 'The last effect again', icon: 'redo', kbd: '.', run: s.repeatEffect, disabled: noFile || !s.lastEffect },
     learn: { label: 'Learn the noise from the selection', icon: 'denoise', run: s.learnNoise, disabled: noSel },
     palette: { label: 'Command palette', icon: 'search', kbd: `${MOD}K`, run: () => s.openPalette() },
     shortcuts: { label: 'Keyboard shortcuts', menu: 'Shortcuts', icon: 'help', kbd: '?', run: () => (s.shortcutsOpen = true) },

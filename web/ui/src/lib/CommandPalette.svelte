@@ -1,8 +1,9 @@
 <!-- CommandPalette.svelte — everything the page can do, found by typing (⌘K, as in Linear, Raycast, VS Code or
      Figma's quick actions): add an effect (on the selection or the whole sound), show or add a representation, open
      one of the synthetic data or an open file, and the commands of commands.js (edit, play, export, theme…). Each word typed is
-     found anywhere, better at a word's start; ↑ ↓ move, Enter runs, Escape closes. `scope` ('effect' | 'view') keeps one kind (the selection
-     bar's "Effect…"). -->
+     found anywhere, better at a word's start; a value typed after a name sets it (`gain -3`, `low cut 80`, `go 1:23`,
+     `select 10 20`: palette.js reads them); ↑ ↓ move, Enter runs, Escape closes. With nothing typed, the effects used
+     last come first. `scope` ('effect' | 'view') keeps one kind (the selection bar's "Effect…"). -->
 <script>
   import { session as s } from './session.svelte.js';
   import { METHODS } from './methods.js';
@@ -10,6 +11,8 @@
   import { FORMULAS } from './generator.js';
   import Icon from './Icon.svelte';
   import { repName, repIcon } from './reps.js';
+  import { rank, effectArgs, timeArg } from './palette.js';
+  import { fmtTime } from './timefmt.js';
 
   let { onopen } = $props();
   let q = $state(s.palette?.query ?? ''), sel = $state(0), input = $state(), list = $state();
@@ -20,8 +23,11 @@
   const all = $derived.by(() => {
     const on = f?.sel ? 'on the selection' : 'on the whole sound';
     const items = [];
-    for (const e of s.effects)
-      items.push({ group: 'effect', icon: e.icon, label: e.name, hint: `Add effect, ${on}`, kbd: e.key || '', run: () => s.addEffect(e), disabled: !f });
+    // the effects, those used last first; values typed after the name are its first settings
+    const used = (e) => { const i = s.recentFx.indexOf(e.id); return i < 0 ? 99 : i; };
+    for (const e of [...s.effects].sort((a, b) => used(a) - used(b)))
+      items.push({ group: 'effect', icon: e.icon, label: e.name, hint: `Add effect, ${on}`, kbd: e.key || '', run: () => s.addEffect(e), disabled: !f,
+        take: (args) => { const got = effectArgs(e, args); return got && { label: `${e.name} · ${got.text}`, run: () => s.addEffect(e, got.set) }; } });
     // the crop: done first, before every effect (its card at the top of the stack)
     items.push({ group: 'effect', icon: 'selrange', label: 'Crop', hint: f?.sel ? 'To the selection' : 'Keep a part of the file', run: s.addCrop, disabled: !f || f.gen != null });
     for (const r of s.reps) items.push({ group: 'view', icon: repIcon(r), label: `Show ${repName(r)}`, hint: 'Representation', run: () => s.showRep(r.id), disabled: !f });
@@ -30,8 +36,17 @@
     items.push({ group: 'view', icon: 'modes', label: 'Add Instantaneous amplitude and frequency', hint: 'Representation', run: () => s.addRep('inst') });
     if (scope) return items.filter((x) => x.group === scope);
     const c = commands(s, onopen), group = (g, list) => list.map((x) => ({ ...x, group: g }));
+    // a time typed after `go`, two after `select`; picked with none, the word is written for the times to follow
+    const at = (a) => (f ? timeArg(a, f.rate, s.unit) : null), t = (fr) => fmtTime(fr, f.rate, s.unit);
     items.push(
-      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.learn, c.lasso, c.markerT, c.source, c.process, c.view, c.markers]),
+      { group: 'action', icon: 'cursor', label: 'Go to a time…', hint: 'go 1:23', fill: 'go ', disabled: !f,
+        take: ([a, ...more]) => { const x = more.length ? null : at(a); return x === null ? null : { label: `Go to ${t(Math.min(x, f.length))}`, hint: 'The cursor there', fill: null, run: () => s.moveTo(x) }; } },
+      { group: 'action', icon: 'selrange', label: 'Select from a time to another…', hint: 'select 10 20', fill: 'select ', disabled: !f,
+        take: ([a, b, ...more]) => { const x = more.length || b === undefined ? null : at(a), y = x === null ? null : at(b);
+          return y === null ? null : { label: `Select ${t(Math.min(x, y))} – ${t(Math.min(Math.max(x, y), f.length))}`, hint: 'Selection', fill: null, run: () => s.selectRange(x, y) }; } },
+    );
+    items.push(
+      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.again, c.learn, c.lasso, c.markerT, c.source, c.process, c.view, c.markers]),
       ...group('file', [c.open, c.newFormula, c.editFormula, c.record, c.wav24, c.wav16, c.wav32, c.opus128, c.opus64, c.imageWave, c.imageView, c.exportMarkers, c.recipe, c.showRecipe, c.close]),
       ...group('action', [c.code, c.settings, c.unit, c.theme, c.shortcuts]),
     );
@@ -40,30 +55,14 @@
     return items;
   });
 
-  // a match: every word of the query found in the label (or its hint), better at a word's start; null: no match.
-  // What cannot be done now comes last.
-  function score(it, words) {
-    const label = it.label.toLowerCase(), hay = `${label} ${(it.hint ?? '').toLowerCase()}`;
-    let sc = it.disabled ? -50 : 0;
-    for (const w of words) {
-      const i = hay.indexOf(w);
-      if (i < 0) return null;
-      sc += i === 0 ? 30 : i >= label.length ? 2 : /[\s:(]/.test(label[i - 1]) ? 20 : 10;
-    }
-    return sc;
-  }
-  const shown = $derived.by(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return all.slice(0, 60);
-    return all.map((it) => ({ it, sc: score(it, words) })).filter((x) => x.sc !== null)
-      .sort((a, b) => b.sc - a.sc).map((x) => x.it).slice(0, 60);
-  });
+  const shown = $derived(rank(all, q, s.recentFx.map((id) => s.effects.find((e) => e.id === id)?.name)));
   $effect(() => { q; sel = 0; });
   $effect(() => { input?.focus(); });
   $effect(() => { list?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); });
 
   function run(it) {
     if (!it || it.disabled) return;
+    if (it.fill) { q = it.fill; input?.focus(); return; } // it needs a value: its word written, the value to type
     close();
     it.run();
   }

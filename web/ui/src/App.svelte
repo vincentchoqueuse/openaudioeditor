@@ -81,6 +81,7 @@
     if (k === 'b') { if (!e.repeat) s.setMonitor(-2); return; } // held: before the effects
     if (k === 'c') { s.toggleLoop(); return; }
     if (k === 's') { s.lasso = !s.lasso; if (!s.lasso) s.shape = null; return; } // the spectral lasso
+    if (e.key === '.') { s.repeatEffect(); return; } // the last effect again, as it was left
     if (k === 'm' && !e.shiftKey) { s.addMarker('time'); return; } // a marker: at the cursor (the selection: an interval)
     // A or /: the palette with the effects alone, to add one by typing a few letters of its name
     if (k === 'a' || e.key === '/') { e.preventDefault(); s.openPalette('effect'); return; }

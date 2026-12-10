@@ -16,6 +16,7 @@ import { isData, parseData, channelsOf } from './dataimport.js';
 import { dbRef } from './units.js';
 import { newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
 import { fmtTime, fmtRate } from './timefmt.js';
+import { summary } from './operations.js';
 
 const MIN_SPAN = 32; // frames across the whole width at the deepest zoom
 
@@ -517,6 +518,17 @@ class Session {
   };
   // Page Up / Down: the view one screen back or on
   page = (dir) => { const f = this.file; if (f) this.setView(f.view.start + dir * f.view.span, f.view.span); };
+  // a stretch selected by its two times (the palette's `select 10 20`), brought in view
+  selectRange = (a, b) => {
+    const f = this.file;
+    if (!f) return;
+    const lo = Math.max(0, Math.min(a, b)), hi = Math.min(f.length, Math.max(a, b));
+    if (hi - lo < 1) return this.say('Nothing to select there');
+    f.sel = { a: lo, b: hi };
+    f.cursor = lo;
+    const v = f.view;
+    if (lo < v.start || hi > v.start + v.span) this.setView(lo - (hi - lo) * 0.1, Math.max(v.span, (hi - lo) * 1.2));
+  };
 
   // the playhead follows what is heard, every frame of the display (engine.heardFrame: the output's latency taken
   // out), inside the range played (a loop wraps)
@@ -867,12 +879,14 @@ class Session {
 
   // ---- the processing stack ----
 
-  // one more effect at the end of the stack, on the selection, else the whole file; its card opens
-  addEffect = async (e) => {
+  // one more effect at the end of the stack, on the selection, else the whole file; its card opens. Its settings
+  // start where they were left the last time it was used; `set` ({ id: value }: the values typed in the palette)
+  // goes over them.
+  addEffect = async (e, set = null) => {
     const f = this.file;
     if (!f) return;
     const kept = remembered(`oaeditor.fx.${e.id}`, null);
-    const values = e.params.map((p, i) => (Array.isArray(kept) && Number.isFinite(kept[i]) ? kept[i] : p.default));
+    const values = e.params.map((p, i) => set?.[p.id] ?? (Array.isArray(kept) && Number.isFinite(kept[i]) ? kept[i] : p.default));
     const [a, b] = this.effectRange();
     await this.#panelRun(() => this.guard(async () => {
       this.refresh(await this.engine.call('effect', [f.pid, a, b, e.id, values])); // heard at once if playing
@@ -880,7 +894,31 @@ class Session {
       this.expanded = [...this.expanded, k];
       this.#lastK = k; // adjusting it right after adding it is the same step
       this.stage = 'process';
+      if (set) remember(`oaeditor.fx.${e.id}`, values);
+      this.#used(e.id);
     }));
+  };
+
+  // the effects used last, latest first (their ids, five at most): the palette lists them first, and `.` does the
+  // latest again
+  recentFx = $state(remembered('oaeditor.fx.recent', []));
+  #used(id) {
+    this.recentFx = [id, ...this.recentFx.filter((x) => x !== id)].slice(0, 5);
+    remember('oaeditor.fx.recent', this.recentFx);
+  }
+  // the effect used last, as it was left ({ e, text: 'Gain −3 dB' }); null when none was
+  get lastEffect() {
+    const e = this.effects.find((x) => x.id === this.recentFx[0]);
+    if (!e) return null;
+    const kept = remembered(`oaeditor.fx.${e.id}`, null);
+    const params = Object.fromEntries(e.params.map((p, i) => [p.id, Array.isArray(kept) && Number.isFinite(kept[i]) ? kept[i] : p.default]));
+    return { e, text: [e.name, summary({ op: 'effect', params }, { effect: e }, this.file?.rate ?? 48000, this.unit, true)].filter(Boolean).join(' ') };
+  }
+  // the last effect again, with the settings it was left at, on the selection (else the whole sound)
+  repeatEffect = () => {
+    const last = this.lastEffect;
+    if (!last) return this.say('No effect used yet');
+    return this.addEffect(last.e);
   };
 
   toggleCard = (k) => {
@@ -922,6 +960,7 @@ class Session {
       const values = e.params.map((q) => cur.params?.[q.id] ?? q.default);
       this.refresh(await this.engine.call('setEffect', [f.pid, k, cur.start, cur.end, cur.on !== false, values, checkpoint]));
       remember(`oaeditor.fx.${e.id}`, values);
+      if (this.recentFx[0] !== e.id) this.#used(e.id);
     });
   };
 

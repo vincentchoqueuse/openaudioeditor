@@ -36,6 +36,7 @@ test: wasm
     node web/test_units.mjs
     node web/test_markers.mjs
     node web/test_codeplan.mjs
+    node web/test_palette.mjs
     node web/test_store.mjs
     node web/test_sw.mjs
 
