@@ -70,16 +70,18 @@
   .opener { display: inline-flex; align-items: center; gap: 7px; }
   .opener.compact { padding: 6px 8px; }
   .caret { font-size: 9px; color: var(--muted); margin-left: -2px; }
-  .menu { position: fixed; inset: auto; z-index: 60; box-sizing: border-box; margin: 0; min-width: 220px; max-width: calc(100vw - 16px);
-    overflow-y: auto; overscroll-behavior: contain; display: grid; padding: 5px; background: var(--surface); color: var(--text);
+  /* its height is its items', each as tall as its own content: a popover's default height (fit-content) and a grid's
+     rows (stretched to fill it) must not let a browser give the list the room under the button and share it out */
+  .menu { position: fixed; inset: auto; z-index: 60; box-sizing: border-box; margin: 0; height: auto; min-width: 220px; max-width: calc(100vw - 16px);
+    overflow-y: auto; overscroll-behavior: contain; display: grid; grid-auto-rows: max-content; align-content: start; padding: 5px; background: var(--surface); color: var(--text);
     border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); font: inherit; }
   .menu.fit { min-width: 0; }
-  .menu button, .menu a { display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 10px; border: 0;
+  .menu button, .menu a { display: flex; align-items: center; gap: 12px; text-align: left; padding: 3px 10px; border: 0; line-height: 18px; /* rows of 24 px */
     border-radius: 6px; background: none; font-size: 12.5px; color: var(--text); text-decoration: none; white-space: nowrap; }
   .menu button:hover:not(:disabled), .menu a:hover, .menu button:focus-visible, .menu a:focus-visible { background: var(--faint); outline: none; }
   .menu button:disabled { color: var(--muted); opacity: .6; }
-  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
-  .menu .heading { padding: 7px 10px 3px; font: 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 3px 2px; }
+  .menu .heading { padding: 6px 10px 2px; font: 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .menu .sw { flex: none; width: 14px; height: 14px; margin-right: -4px; border-radius: 4px; border: 1px solid var(--line);
     background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); }
   .ico { display: inline-grid; place-items: center; width: 18px; margin-right: 8px; color: var(--muted); flex: none; }
