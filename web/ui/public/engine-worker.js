@@ -438,18 +438,24 @@ async function inst(pid, a, b, bins, o) {
 }
 
 // the subspace analysis of [a, b) (its central SUB_MAX samples at most: the model is of a steady sound): the MUSIC
-// pseudospectrum from 20 Hz, and the lines (Hz, dBFS, decay time) by root-MUSIC or ESPRIT
+// pseudospectrum from 20 Hz, and the lines (Hz, dBFS at the start of the stretch they are fitted on, decay time) by
+// root-MUSIC or ESPRIT. Band by band (tfr::subspace::banded), each band decimated to 1.25 kHz at least (by 32 at
+// 44.1 and 48 kHz; the engine takes less when a band would not hold four snapshots: by 16 for m = 128): the m
+// samples of a snapshot then last about 46 ms, enough to tell lines 20 to 30 Hz apart (a hum's harmonics beside a
+// voice's). a0, n: the stretch the lines are fitted on (the middle three quarters of what is read, when in bands);
+// d: the decimation used
 const SUB_MAX = 16384;
+const subDecimation = (rate) => 2 ** Math.max(0, Math.floor(Math.log2(rate / 1250)));
 async function subspace(pid, a, b, o, which = -1) {
   const { rate } = projects.get(pid);
-  const n = Math.min(b - a, SUB_MAX), a0 = a + Math.floor((b - a - n) / 2);
+  const n = Math.min(b - a, SUB_MAX), first = a + Math.floor((b - a - n) / 2);
   if (n < 64) return null;
   const t0 = performance.now();
   const w0 = (2 * Math.PI * 20) / rate;
-  const x = ed.signal(pid, a0, n, which);
-  const { value: res } = await run('subspace', [x, { m: o.subM ?? 64, order: orderCode(o), esprit: o.lines === 'esprit', w0, points: 1024 }], [x.buffer]);
+  const x = ed.signal(pid, first, n, which);
+  const { value: res } = await run('subspace', [x, { m: o.subM ?? 64, order: orderCode(o), esprit: o.lines === 'esprit', d: subDecimation(rate), w0, points: 1024 }], [x.buffer]);
   return {
-    ...res, a0, n, w0, ms: performance.now() - t0,
+    ...res, a0: first + res.start, n: res.len, w0, ms: performance.now() - t0,
     lines: res.lines.map((l) => ({ hz: (l.omega * rate) / (2 * Math.PI), db: 20 * Math.log10(Math.max(1e-12, l.amplitude)), tau: l.damping > 1e-7 ? 1 / (l.damping * rate) : Infinity })),
   };
 }

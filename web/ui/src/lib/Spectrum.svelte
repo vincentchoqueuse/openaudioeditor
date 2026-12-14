@@ -57,7 +57,7 @@
     const order = (opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`;
     s.linesList = {
       method: lineName, unit, decay: opts.lines === 'esprit',
-      what: `${f.name} · ${sub.r / 2} sinusoid${sub.r === 2 ? '' : 's'}${order} · the central ${sub.n} samples of ${scopes[0]?.name ?? 'the sound'}`,
+      what: `${f.name} · ${sub.r / 2} sinusoid${sub.r === 2 ? '' : 's'}${order} · ${sub.d > 1 ? `${2 * sub.d} bands · ` : ''}the central ${sub.n} samples of ${scopes[0]?.name ?? 'the sound'}`,
       lines: [...sub.lines].sort((x, y) => x.hz - y.hz).map((l) => ({ hz: l.hz, level: l.db <= -239 ? null : D(l.db), tau: l.tau, faint: !shown.includes(l) })),
     };
   }
@@ -261,7 +261,7 @@
 </div>
 {#if linesOn && sub}
   <div class="peaks" title="The model's lines within 60 dB of the strongest, as markers on the plot: point at one to read it">
-    <span class="muted">{lineName} · {sub.r / 2} sinusoid{sub.r === 2 ? '' : 's'}{(opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`}{shown.length < sub.lines.length ? `, ${shown.length} within 60 dB` : ''} · {sub.n} samples · {Math.round(sub.ms)} ms</span>
+    <span class="muted">{lineName} · {sub.r / 2} sinusoid{sub.r === 2 ? '' : 's'}{(opts.order ?? 'mdl') === 'set' ? '' : ` (${(opts.order ?? 'mdl').toUpperCase()})`}{shown.length < sub.lines.length ? `, ${shown.length} within 60 dB` : ''}{sub.d > 1 ? ` · ${2 * sub.d} bands` : ''} · {sub.n} samples · {Math.round(sub.ms)} ms</span>
     <button class="btn ghost small list" onclick={list} disabled={!sub.lines.length} title="Every line of the model as a table: frequency, note, level{opts.lines === 'esprit' ? ', decay' : ''}">List</button>
   </div>
 {:else if peaks.length}

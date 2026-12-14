@@ -29,7 +29,7 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 5, A_ABI = 6;
+const W_ABI = 5, A_ABI = 7;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
@@ -338,21 +338,25 @@ export class Analysis {
     });
   }
 
-  // high-resolution lines of x (subspace methods): { pseudo: Float32Array(points) dB on a log grid from w0 to π,
-  //   lines: [{ omega, damping, amplitude, phase }], r }. order: 0 MDL, 1 AIC, k ≥ 2: k − 1 sinusoids
-  subspace(x, { m = 64, order = 0, esprit = false, w0 = 0.002, points = 1024, cap = 64 } = {}) {
+  // high-resolution lines of x (subspace methods), band by band, each band decimated by d (a power of two; less
+  // when x is short; 1: on x itself): { pseudo: Float32Array(points) dB on a log grid from w0 to π, lines: [{ omega,
+  //   damping, amplitude, phase }] by frequency (the strongest `cap`), r: 2 × the lines of the model, start, len:
+  //   the stretch of x they are fitted on (the amplitudes are those at `start`), d: the decimation used }.
+  // order: 0 MDL, 1 AIC, k ≥ 2: k − 1 sinusoids
+  subspace(x, { m = 64, order = 0, esprit = false, d = 1, w0 = 0.002, points = 1024, cap = 256 } = {}) {
     const inBytes = Math.max(4, x.byteLength);
-    const ip = this.a.a_alloc(inBytes), pp = this.a.a_alloc(points * 4), lp = this.a.a_alloc(cap * 16), rp = this.a.a_alloc(4);
+    const ip = this.a.a_alloc(inBytes), pp = this.a.a_alloc(points * 4), lp = this.a.a_alloc(cap * 16), rp = this.a.a_alloc(16);
     try {
       new Float32Array(this.mem, ip, x.length).set(x);
-      const n = this.a.a_subspace(ip, x.length, m, order, esprit ? 1 : 0, w0, pp, points, lp, cap, rp);
+      const n = this.a.a_subspace(ip, x.length, m, order, esprit ? 1 : 0, d, w0, pp, points, lp, cap, rp);
       if (n < 0) throw new Error('too short for a subspace analysis');
       const pseudo = new Float32Array(this.mem, pp, points).slice();
       const l = new Float32Array(this.mem, lp, n * 4);
       const lines = Array.from({ length: n }, (_, i) => ({ omega: l[4 * i], damping: l[4 * i + 1], amplitude: l[4 * i + 2], phase: l[4 * i + 3] }));
-      return { pseudo, lines, r: new Uint32Array(this.mem, rp, 1)[0] };
+      const [r, start, len, used] = new Uint32Array(this.mem, rp, 4);
+      return { pseudo, lines, r, start, len, d: used };
     } finally {
-      this.a.a_free(ip, inBytes); this.a.a_free(pp, points * 4); this.a.a_free(lp, cap * 16); this.a.a_free(rp, 4);
+      this.a.a_free(ip, inBytes); this.a.a_free(pp, points * 4); this.a.a_free(lp, cap * 16); this.a.a_free(rp, 16);
     }
   }
 

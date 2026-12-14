@@ -12,7 +12,7 @@
 </script>
 
 <div class="ptable">
-  <div class="param" class:changed={(sp.subM ?? defaultM) !== defaultM} title="Size m of the covariance matrix (the snapshots' length): larger = finer and able to hold more sinusoids (up to (m − 2)/2), slower (∝ m³), and fewer snapshots averaged">
+  <div class="param" class:changed={(sp.subM ?? defaultM) !== defaultM} title="Size m of a band's covariance matrix (the snapshots' length, in the band's decimated samples): larger = finer and able to hold more sinusoids (up to (m − 2)/2), slower (∝ m³), and fewer snapshots averaged">
     <span class="label">Covariance</span>
     <Select value={sp.subM ?? defaultM} label="Covariance size" options={COV_SIZES.filter((k) => !len || k <= len / 2).map((k) => ({ value: k, label: `m = ${k}` }))}
             onchange={(v) => { sp.subM = v; if (sp.sines > Math.floor((sp.subM - 2) / 2)) sp.sines = Math.floor((sp.subM - 2) / 2); }} />

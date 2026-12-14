@@ -12,6 +12,8 @@
 //! - [`Model::esprit`]: total-least-squares ESPRIT (Roy & Kailath 1989), from the shift invariance of the signal
 //!   subspace; it gives the damping too.
 //! - [`amplitudes`]: the amplitude and phase of each line, by least squares on the segment.
+//! - [`banded`]: the lines of a long segment sampled far above their spacing (a sound), band by band: each band
+//!   brought down and decimated before its model is made (Laroche, JASA 1993).
 //!
 //! Frequencies are in rad / sample (ω = 2πf / rate), dampings in nepers / sample (a line decays as e^{−αn}). See
 //! Stoica & Moses, *Spectral Analysis of Signals* (2005), ch. 4.
@@ -336,6 +338,271 @@ pub fn amplitudes(x: &[f64], lines: &[(f64, f64)]) -> Vec<Line> {
     }
 }
 
+/// The lines of a segment found band by band ([`banded`]).
+#[derive(Clone, Debug)]
+pub struct Banded {
+    /// The lines, by frequency: ω and α on x's own scale, the amplitude and phase at x\[start\].
+    pub lines: Vec<Line>,
+    /// The stretch the lines are fitted on, x\[start .. start + len\] (the segment less the ends the bands' filters
+    /// need; the whole segment when d = 1).
+    pub start: usize,
+    /// Its length, in x's samples.
+    pub len: usize,
+    /// The decimation used (1: the whole band at once, on x itself).
+    pub d: usize,
+    bands: Vec<Band>,
+}
+
+// one band: where the frequencies it answers for end (rad / sample of x), where its signal's 0 is, and its model
+// with the noise sums (none: no line found there)
+#[derive(Clone, Debug)]
+struct Band {
+    hi: f64,
+    shift: f64,
+    model: Option<(Model, Vec<f64>)>,
+}
+
+impl Banded {
+    /// The MUSIC pseudospectrum at ω (rad / sample of x), from the model of the band ω is in ([`Model::pseudo_at`]):
+    /// about 1 away from the lines (exactly 1 in a band with none), so the bands read on one scale.
+    pub fn pseudo_at(&self, omega: f64) -> f64 {
+        let band = self
+            .bands
+            .iter()
+            .find(|b| omega < b.hi)
+            .or(self.bands.last());
+        match band {
+            Some(Band {
+                shift,
+                model: Some((md, d)),
+                ..
+            }) => md.pseudo_at(d, (omega - shift) * self.d as f64),
+            _ => 1.0,
+        }
+    }
+}
+
+// What a band's signal gives: its model with the noise sums (none: no line there), its lines (ω, α) by root-MUSIC
+// or ESPRIT, and the noise's variance (the mean of the noise eigenvalues).
+struct Fit {
+    model: Option<(Model, Vec<f64>)>,
+    lines: Vec<(f64, f64)>,
+    noise: f64,
+}
+
+// The model of one band's signal y. With a criterion (MDL, AIC) the eigenvalues are read above `floor` (what is
+// under it is no noise to tell lines from: the dust of a sound with none, a band the sound does not reach), and no
+// model is made when it finds no line (model() itself keeps one at least). ESPRIT reads the damping without the
+// forward-backward averaging. A line that does not turn half a cycle over y (at 0 or at π) is no line: left out.
+fn fit(y: &[f64], m: usize, order: Order, esprit: bool, floor: f64) -> Fit {
+    let none = Fit {
+        model: None,
+        lines: vec![],
+        noise: 0.0,
+    };
+    if y.len() < 8 {
+        return none;
+    }
+    let m = m.clamp(4, (y.len() / 2).max(4));
+    let mut fb = model(y, m, order, true);
+    if !matches!(order, Order::Sinusoids(_)) {
+        let values: Vec<f64> = fb.eig.values.iter().map(|v| v.max(floor)).collect();
+        let c = criterion(&values, fb.snapshots, order);
+        let k = (0..m).min_by(|&a, &b| c[a].total_cmp(&c[b])).unwrap_or(0);
+        if k == 0 {
+            return none;
+        }
+        let max = if (m - 1) % 2 == 0 { m - 1 } else { m - 2 };
+        fb.r = (k + k % 2).clamp(2.min(max), max);
+    }
+    let mut lines: Vec<(f64, f64)> = if esprit {
+        model(y, m, Order::Sinusoids(fb.r / 2), false).esprit()
+    } else {
+        // a decaying line is two dimensions under the forward-backward averaging (e^{−αn} and e^{αn}), so two
+        // roots at one frequency: read once (two steady lines half a bin of y apart could not be fitted anyway)
+        let mut once: Vec<(f64, f64)> = vec![];
+        for (w, _) in fb.root_music() {
+            let same = once
+                .last()
+                .is_some_and(|l| w - l.0 <= core::f64::consts::PI / y.len() as f64);
+            if !same {
+                once.push((w, 0.0));
+            }
+        }
+        once
+    };
+    let half = core::f64::consts::PI / y.len() as f64;
+    lines.retain(|&(w, _)| w >= half && w <= core::f64::consts::PI - half);
+    let tail = &fb.eig.values[fb.r.min(m)..];
+    let noise = tail.iter().map(|v| v.max(0.0)).sum::<f64>() / tail.len().max(1) as f64;
+    let d = fb.noise_sums();
+    Fit {
+        model: Some((fb, d)),
+        lines,
+        noise,
+    }
+}
+
+// The lines of a band's signal with their amplitudes, those worth keeping. With a criterion: over what noise of
+// that variance gives alone — the highest point of the periodogram of white noise over n samples is near
+// σ √(4 ln(n/2) / n); a line is asked to stand over σ √(4 (ln(n/2) + 7) / n), which noise passes once in a
+// thousand bands (a decaying line: by its mean level over y). And under twice the signal's own peak: lines over it only cancel each other (a model of steady
+// or decaying sinusoids given a glide), and say nothing of a level.
+fn fitted(y: &[f64], f: &Fit, order: Order) -> Vec<Line> {
+    let n = y.len().max(2) as f64;
+    let least = match order {
+        Order::Sinusoids(_) => 0.0,
+        _ => (f.noise * 4.0 * ((n / 2.0).ln() + 7.0) / n).sqrt(),
+    };
+    let peak = y.iter().fold(0.0f64, |p, v| p.max(v.abs()));
+    // a decaying line is weighed by its mean power over y, A² (1 − e^{−2αn}) / 2αn, not by where it starts from
+    let mean = |l: &Line| {
+        let u = 2.0 * l.damping * n;
+        l.amplitude
+            * if u.abs() < 1e-9 {
+                1.0
+            } else {
+                (-(-u).exp_m1() / u).sqrt()
+            }
+    };
+    amplitudes(y, &f.lines)
+        .into_iter()
+        .filter(|l| mean(l) > least && l.amplitude <= 2.0 * peak)
+        .collect()
+}
+
+/// The lines of x band by band, for a segment sampled far above the spacing of its lines (a sound at 44.1 kHz:
+/// partials 100 Hz apart are 0.014 rad / sample apart, and snapshots of m = 64 samples last 1.5 ms, a sixth of
+/// the beat between two of them; the covariance then holds a few dimensions for all of them and the lines found
+/// are wrong). Each band is brought down and decimated by d (a power of two; halved until a band's signal lasts 4
+/// snapshots at least; 1: the model is made on x itself), so that m samples there last m·d of x:
+///
+/// - x, its two ends tapered over a sixteenth (a raised cosine), is transformed once (zero-padded to N, a power of
+///   two); the 2d bands are N/(4d) bins wide;
+/// - a band's signal is the inverse transform of N/(2d) bins around it — the band and half a band on each side,
+///   the first and last bands apart, which lean on 0 and π — taken as the whole spectrum of a real signal d times
+///   shorter: x's lines moved down by the first bin taken, nothing filtered within, so that white noise stays
+///   white (what MDL and AIC assume) and a line keeps its amplitude;
+/// - its model is made on the middle three quarters (the ends hold what the taper and the cut of the spectrum
+///   leave), and only the lines found in the band itself are kept: ω = ω_band / d + the shift, α = α_band / d.
+///   A line on the border of two bands, found by both, is kept once.
+/// - with a criterion (MDL, AIC), a band's eigenvalues are read above a floor 100 dB under the segment's power,
+///   and a line is kept when it stands over what the band's noise gives alone (so that many bands do not make
+///   many false lines), and under twice the band's own peak.
+///
+/// With `Order::Sinusoids(p)` each band is given p sinusoids and the p strongest lines are kept. After Laroche,
+/// "The use of the matrix pencil method for the spectrum analysis of musical signals", JASA 94 (1993), who
+/// decimates subbands for the same reason; the bands are cut here in the frequency domain.
+pub fn banded(x: &[f64], m: usize, order: Order, esprit: bool, d: usize) -> Banded {
+    use core::f64::consts::PI;
+    let n = x.len();
+    let mut d = 1usize << (usize::BITS - 1 - d.max(1).leading_zeros());
+    while d > 1 && (n / d) * 3 / 4 < 4 * m.max(4) {
+        d /= 2;
+    }
+    let keep = |mut lines: Vec<Line>| {
+        if let Order::Sinusoids(p) = order {
+            lines.sort_by(|a, b| b.amplitude.total_cmp(&a.amplitude));
+            lines.truncate(p);
+        }
+        lines.sort_by(|a, b| a.omega.total_cmp(&b.omega));
+        lines
+    };
+    // 100 dB under the segment's power: no noise to tell lines from
+    let floor = 1e-10 * x.iter().map(|v| v * v).sum::<f64>() / n.max(1) as f64;
+    if d == 1 {
+        let f = fit(x, m, order, esprit, floor);
+        return Banded {
+            lines: keep(fitted(x, &f, order)),
+            start: 0,
+            len: n,
+            d,
+            bands: vec![Band {
+                hi: PI,
+                shift: 0.0,
+                model: f.model,
+            }],
+        };
+    }
+    let big = n.next_power_of_two();
+    let (nd, edge) = (big / d, n / 16);
+    let (h, wc) = (nd / 2, nd / 4);
+    let mut xt = x.to_vec();
+    for i in 0..edge {
+        let g = 0.5 - 0.5 * (PI * (i as f64 + 0.5) / edge as f64).cos();
+        xt[i] *= g;
+        xt[n - 1 - i] *= g;
+    }
+    let mut spec = vec![C64::ZERO; big / 2 + 1];
+    RealFft::cached(big).forward(&xt, &mut spec);
+    // the middle of a band's signal: its samples q .. q + len (sample t there is x's sample t·d)
+    let q = (n / d).div_ceil(8);
+    let len = n / d - 2 * q;
+    let inv = RealFft::cached(nd);
+    let (mut ys, mut y) = (vec![C64::ZERO; h + 1], vec![0.0; nd]);
+    let bin = 2.0 * PI / big as f64; // rad / sample of x per bin
+    let margin = big as f64 / n as f64; // a bin of x itself, in bins of the padded transform
+    let mut found: Vec<(Line, bool)> = vec![]; // with: on a border shared with another band
+    let mut bands = Vec::with_capacity(2 * d);
+    for k in 0..2 * d {
+        let s = (k * wc).saturating_sub(wc / 2).min(big / 2 - h);
+        for (i, v) in ys.iter_mut().enumerate() {
+            *v = spec[s + i].scale(1.0 / d as f64);
+        }
+        // a real signal's first and last bins are real: x's own at 0 and π, nothing elsewhere
+        ys[0] = C64::new(if s == 0 { ys[0].re } else { 0.0 }, 0.0);
+        ys[h] = C64::new(if s + h == big / 2 { ys[h].re } else { 0.0 }, 0.0);
+        inv.inverse(&ys, &mut y);
+        let yi = &y[q..q + len];
+        let f = fit(yi, m, order, esprit, floor);
+        let (lo, hi) = ((k * wc) as f64, ((k + 1) * wc) as f64);
+        for l in fitted(yi, &f, order) {
+            let j = s as f64 + l.omega * nd as f64 / (2.0 * PI);
+            if (k > 0 && j < lo - margin) || (k + 1 < 2 * d && j >= hi + margin) {
+                continue;
+            }
+            let border = (k > 0 && j < lo + margin) || (k + 1 < 2 * d && j >= hi - margin);
+            let phase = l.phase + bin * s as f64 * (q * d) as f64;
+            found.push((
+                Line {
+                    omega: j * bin,
+                    damping: l.damping / d as f64,
+                    amplitude: l.amplitude,
+                    phase: phase - 2.0 * PI * (phase / (2.0 * PI)).round(),
+                },
+                border,
+            ));
+        }
+        bands.push(Band {
+            hi: hi * bin,
+            shift: s as f64 * bin,
+            model: f.model,
+        });
+    }
+    // a line on a border, found by the two bands that share it: the stronger reading is kept
+    found.sort_by(|a, b| a.0.omega.total_cmp(&b.0.omega));
+    let mut lines: Vec<Line> = Vec::with_capacity(found.len());
+    let mut last_border = false;
+    for (l, border) in found {
+        match lines.last_mut() {
+            Some(p) if border && last_border && l.omega - p.omega < 2.0 * margin * bin => {
+                if l.amplitude > p.amplitude {
+                    *p = l;
+                }
+            }
+            _ => lines.push(l),
+        }
+        last_border = border;
+    }
+    Banded {
+        lines: keep(lines),
+        start: q * d,
+        len: len * d,
+        d,
+        bands,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,6 +767,246 @@ mod tests {
                 .iter()
                 .zip(&d)
                 .all(|(x, y)| (x - y).abs() < 1e-12));
+        }
+    }
+
+    // a sound at 44.1 kHz: frequencies in Hz
+    const RATE: f64 = 44100.0;
+    fn hz(f: f64) -> f64 {
+        2.0 * PI * f / RATE
+    }
+    // the lines within 60 dB of the strongest: a model's order is a little over the lines there are (the noise,
+    // a decaying line under the forward-backward averaging), and what it adds is at the noise's level
+    fn strong(lines: &[Line]) -> Vec<Line> {
+        let top = lines.iter().map(|l| l.amplitude).fold(0.0, f64::max);
+        lines
+            .iter()
+            .filter(|l| l.amplitude > 1e-3 * top)
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn the_partials_of_a_low_note_are_found_band_by_band() {
+        // 8 partials of 110 Hz, 1/k, 60 dB over the noise: at once (d = 1, m = 64) the lines found are wrong;
+        // in bands decimated by 8 every partial is there, to 0.05 Hz and 1 % in amplitude
+        let parts: Vec<(f64, f64, f64, f64)> = (1..=8)
+            .map(|k| (hz(110.0 * k as f64), 0.0, 0.4 / k as f64, 0.3 * k as f64))
+            .collect();
+        let x = tones(16384, &parts, 1e-3);
+        for esprit in [false, true] {
+            let whole = banded(&x, 64, Order::Mdl, esprit, 1);
+            assert!(
+                whole.lines.len() < 8
+                    || whole
+                        .lines
+                        .iter()
+                        .zip(&parts)
+                        .any(|(l, p)| (l.omega - p.0).abs() > hz(5.0)),
+                "the whole band at once is not expected to find them"
+            );
+            let b = banded(&x, 64, Order::Mdl, esprit, 8);
+            assert_eq!((b.d, b.start, b.len), (8, 2048, 12288));
+            let lines = strong(&b.lines);
+            assert_eq!(lines.len(), 8, "{:?}", b.lines);
+            assert!(b.lines.len() <= 10, "{:?}", b.lines);
+            for (l, p) in lines.iter().zip(&parts) {
+                assert!((l.omega - p.0).abs() < hz(0.05), "{l:?} for {p:?}");
+                assert!((l.amplitude / p.2 - 1.0).abs() < 0.01, "{l:?} for {p:?}");
+                // the phase at x[start]
+                let ph = p.3 + p.0 * b.start as f64;
+                let dp = (l.phase - ph).rem_euclid(2.0 * PI);
+                assert!(dp.min(2.0 * PI - dp) < 0.05, "{l:?} for {p:?}");
+            }
+            // the pseudospectrum, read through the bands: far over its floor at a partial, near it between two
+            let at = b.pseudo_at(hz(330.0));
+            let between = b.pseudo_at(hz(385.0));
+            assert!(at > 1e3 * between && between < 30.0, "{at} / {between}");
+            assert!((b.pseudo_at(hz(15000.0)) - 1.0).abs() < 1e-12); // a band with no line
+        }
+    }
+
+    #[test]
+    fn a_line_on_the_border_of_two_bands_is_found_once() {
+        // d = 8 on 16384 samples: the bands are 512 bins wide; lines on a border, beside it, at both ends of the
+        // spectrum, and two a few bins apart
+        let bin = 2.0 * PI / 16384.0;
+        for esprit in [false, true] {
+            for at in [512.0, 511.6, 512.4, 1024.0, 4.0 * 512.0 + 0.2] {
+                let x = tones(16384, &[(at * bin, 0.0, 0.5, 1.0)], 1e-3);
+                let b = banded(&x, 64, Order::Mdl, esprit, 8);
+                assert_eq!(b.lines.len(), 1, "bin {at}: {:?}", b.lines);
+                assert!((b.lines[0].omega / bin - at).abs() < 0.02, "bin {at}");
+                assert!((b.lines[0].amplitude - 0.5).abs() < 0.01, "bin {at}");
+            }
+            let set = [
+                (hz(30.0), 0.0, 0.5, 0.0),
+                (hz(1000.0), 0.0, 0.5, 1.0),
+                (hz(1010.0), 0.0, 0.25, 2.0),
+                (hz(21900.0), 0.0, 0.3, 0.5),
+            ];
+            let b = banded(&tones(16384, &set, 1e-3), 64, Order::Mdl, esprit, 8);
+            assert_eq!(b.lines.len(), 4, "{:?}", b.lines);
+            for (l, p) in b.lines.iter().zip(&set) {
+                assert!((l.omega - p.0).abs() < hz(0.05), "{l:?} for {p:?}");
+                assert!((l.amplitude / p.2 - 1.0).abs() < 0.02, "{l:?} for {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn decaying_partials_keep_their_damping_through_the_bands() {
+        // three partials decaying to 1/e in 0.3, 0.2 and 0.1 s: ESPRIT's damping on x's scale, the amplitude where
+        // the fitted stretch starts
+        let tau = [0.3, 0.2, 0.1];
+        let parts: Vec<(f64, f64, f64, f64)> = (0..3)
+            .map(|k| {
+                (
+                    hz(220.0 * (k + 1) as f64),
+                    1.0 / (tau[k] * RATE),
+                    0.5,
+                    k as f64,
+                )
+            })
+            .collect();
+        let x = tones(16384, &parts, 1e-4);
+        let b = banded(&x, 64, Order::Mdl, true, 8);
+        let lines = strong(&b.lines);
+        assert_eq!(lines.len(), 3, "{:?}", b.lines);
+        for (l, p) in lines.iter().zip(&parts) {
+            assert!((l.omega - p.0).abs() < hz(0.05), "{l:?} for {p:?}");
+            assert!((l.damping / p.1 - 1.0).abs() < 0.02, "{l:?} for {p:?}");
+            let a = p.2 * (-p.1 * b.start as f64).exp();
+            assert!((l.amplitude / a - 1.0).abs() < 0.02, "{l:?} for {a}");
+        }
+        // root-MUSIC, which knows steady lines only: each partial once (its two roots are one line), at a level
+        // between those of the stretch's two ends
+        let b = banded(&x, 64, Order::Mdl, false, 8);
+        let lines = strong(&b.lines);
+        assert_eq!(lines.len(), 3, "{:?}", b.lines);
+        for (l, p) in lines.iter().zip(&parts) {
+            assert!((l.omega - p.0).abs() < hz(0.5), "{l:?} for {p:?}");
+            let a = p.2 * (-p.1 * b.start as f64).exp();
+            let end = a * (-p.1 * b.len as f64).exp();
+            assert!(
+                l.amplitude < a && l.amplitude > end,
+                "{l:?} for {a} … {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn noise_alone_and_short_segments_through_the_bands() {
+        // white noise: MDL finds few lines in 16 bands, none above the noise's own level
+        for (d, seed) in [(8, 3), (32, 4), (32, 5), (1, 6)] {
+            for esprit in [false, true] {
+                let b = banded(&noise(16384, 0.1, seed), 64, Order::Mdl, esprit, d);
+                assert!(b.lines.is_empty(), "d = {d}: {:?}", b.lines);
+            }
+        }
+        // a tone under the noise (−10 dB) is still a line; a sound with no noise at all has its lines and no dust
+        let e = noise(16384, 0.447, 9);
+        let x: Vec<f64> = (0..16384)
+            .map(|t| 0.2 * (hz(440.0) * t as f64).cos() + e[t])
+            .collect();
+        let b = banded(&x, 64, Order::Mdl, false, 32);
+        assert_eq!(b.lines.len(), 1, "{:?}", b.lines);
+        assert!((b.lines[0].omega - hz(440.0)).abs() < hz(0.5));
+        assert!((b.lines[0].amplitude / 0.2 - 1.0).abs() < 0.15);
+        let clean = tones(
+            16384,
+            &[(hz(1000.0), 0.0, 0.35, 0.0), (hz(1020.0), 0.0, 0.35, 1.0)],
+            0.0,
+        );
+        for esprit in [false, true] {
+            let b = banded(&clean, 64, Order::Mdl, esprit, 32);
+            assert_eq!(b.lines.len(), 2, "{:?}", b.lines);
+            assert!((b.lines[1].omega - hz(1020.0)).abs() < hz(0.01));
+        }
+        // a set number of sinusoids: the strongest that many, whatever the bands hold
+        let x = tones(
+            16384,
+            &[(hz(440.0), 0.0, 0.5, 0.0), (hz(3000.0), 0.0, 0.2, 0.0)],
+            0.01,
+        );
+        let b = banded(&x, 64, Order::Sinusoids(2), true, 8);
+        assert_eq!(b.lines.len(), 2);
+        assert!((b.lines[0].omega - hz(440.0)).abs() < hz(0.1));
+        assert!((b.lines[1].omega - hz(3000.0)).abs() < hz(0.1));
+        // a segment too short for the decimation asked: less of it (a band's signal lasts 4 snapshots at least),
+        // down to none, and a decimation that is not a power of two is the one below
+        assert_eq!(banded(&x[..2048], 64, Order::Mdl, false, 8).d, 4);
+        assert_eq!(banded(&x[..300], 64, Order::Mdl, false, 8).d, 1);
+        assert_eq!(banded(&x, 64, Order::Mdl, false, 11).d, 8);
+        let one = banded(&x[..300], 64, Order::Mdl, false, 1);
+        assert_eq!((one.start, one.len), (0, 300));
+        // a length that is not a power of two, silence, and nothing at all
+        let b = banded(&x[..10000], 64, Order::Mdl, true, 8);
+        assert_eq!(b.lines.len(), 2, "{:?}", b.lines);
+        assert!((b.lines[0].omega - hz(440.0)).abs() < hz(0.1));
+        assert!(banded(&vec![0.0; 4096], 64, Order::Mdl, false, 8)
+            .lines
+            .iter()
+            .all(|l| l.amplitude == 0.0));
+        assert!(banded(&[], 64, Order::Mdl, false, 8).lines.is_empty());
+    }
+
+    #[test]
+    fn a_hum_and_a_glide_through_narrow_bands() {
+        // a mains hum, 50 Hz and five harmonics 4 dB apart, beside a note of 123 Hz and its harmonics: lines 23 Hz
+        // apart at the closest, which snapshots of 64 samples decimated by 8 (12 ms) do not tell apart, and
+        // decimated by 32 (46 ms) do
+        let mut parts: Vec<(f64, f64, f64, f64)> = (0..6)
+            .map(|k| {
+                let a = 10f64.powf((-24.0 - 4.0 * k as f64) / 20.0);
+                (hz(50.0 * (k + 1) as f64), 0.0, a, k as f64)
+            })
+            .collect();
+        parts.extend((1..=4).map(|k| (hz(123.0 * k as f64), 0.0, 0.2 / k as f64, 0.7 * k as f64)));
+        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let x = tones(16384, &parts, 1e-3);
+        for esprit in [false, true] {
+            let b = banded(&x, 64, Order::Mdl, esprit, 32);
+            assert_eq!((b.d, b.start, b.len), (32, 2048, 12288));
+            assert_eq!(b.lines.len(), parts.len(), "{:?}", b.lines);
+            for (l, p) in b.lines.iter().zip(&parts) {
+                assert!((l.omega - p.0).abs() < hz(0.1), "{l:?} for {p:?}");
+                assert!((l.amplitude / p.2 - 1.0).abs() < 0.03, "{l:?} for {p:?}");
+            }
+            let coarse = banded(&x, 64, Order::Mdl, esprit, 8);
+            assert!(
+                coarse.lines.len() != parts.len()
+                    || coarse
+                        .lines
+                        .iter()
+                        .zip(&parts)
+                        .any(|(l, p)| (l.omega - p.0).abs() > hz(2.0)),
+                "12 ms snapshots are not expected to tell them apart"
+            );
+        }
+        // a glide (4 to 6 kHz over the segment) is no line: whatever the model makes of it, no level over the
+        // sound's own, and the steady tone beside it is read right
+        let x: Vec<f64> = (0..16384)
+            .map(|t| {
+                let t = t as f64;
+                0.3 * (hz(4000.0) * t + hz(2000.0) * t * t / 32768.0).cos()
+                    + 0.2 * (hz(1000.0) * t).cos()
+            })
+            .collect();
+        for esprit in [false, true] {
+            let b = banded(&x, 64, Order::Mdl, esprit, 32);
+            assert!(b.lines.iter().all(|l| l.amplitude <= 1.0), "{:?}", b.lines);
+            let tone: Vec<&Line> = b
+                .lines
+                .iter()
+                .filter(|l| (l.omega - hz(1000.0)).abs() < hz(1.0))
+                .collect();
+            assert_eq!(tone.len(), 1);
+            assert!(
+                (tone[0].amplitude / 0.2 - 1.0).abs() < 0.01,
+                "{:?}",
+                tone[0]
+            );
         }
     }
 }

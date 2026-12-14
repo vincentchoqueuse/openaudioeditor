@@ -27,7 +27,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 6;
+pub const ABI: u32 = 7;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);
@@ -400,8 +400,10 @@ pub unsafe extern "C" fn a_cepstrum(
     spectrum::frames(len, n, hop) as i32
 }
 
-/// The high-resolution analysis of x (`len` f32) for the Spectrum view (subspace::analyse): `pseudo` gets `points`
-/// f32 (dB), `lines` up to `cap` × 4 f32, `r` the subspace's dimension. Returns the number of lines, or −1.
+/// The high-resolution analysis of x (`len` f32) for the Spectrum view (subspace::analyse), band by band, each
+/// decimated by `d`: `pseudo` gets `points` f32 (dB), `lines` up to `cap` × 4 f32, `out` 4 u32: twice the lines of
+/// the model, the start and the length of the stretch they are fitted on, the decimation used. Returns the number
+/// of lines written, or −1.
 ///
 /// # Safety
 /// The pointers must hold what is said.
@@ -413,12 +415,13 @@ pub unsafe extern "C" fn a_subspace(
     m: usize,
     order_code: u32,
     esprit: u32,
+    d: usize,
     w0: f64,
     pseudo: *mut f32,
     points: usize,
     lines: *mut f32,
     cap: usize,
-    r: *mut u32,
+    out: *mut u32,
 ) -> i32 {
     if len < 8 || !(w0 > 0.0 && w0 < std::f64::consts::PI) {
         return -1;
@@ -429,9 +432,21 @@ pub unsafe extern "C" fn a_subspace(
         .collect();
     let ps = std::slice::from_raw_parts_mut(pseudo, points);
     let ls = std::slice::from_raw_parts_mut(lines, cap * 4);
-    let (n, dim) = subspace::analyse(&xs, m, order_code, esprit != 0, w0, ps, ls);
-    *r = dim as u32;
-    n as i32
+    let ask = subspace::Ask {
+        m,
+        order: order_code,
+        esprit: esprit != 0,
+        d,
+        w0,
+    };
+    let f = subspace::analyse(&xs, ask, ps, ls);
+    std::slice::from_raw_parts_mut(out, 4).copy_from_slice(&[
+        f.r as u32,
+        f.start as u32,
+        f.len as u32,
+        f.d as u32,
+    ]);
+    f.lines as i32
 }
 
 #[cfg(test)]

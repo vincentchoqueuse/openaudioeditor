@@ -81,7 +81,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── wvd.rs              # pseudo and smoothed pseudo Wigner-Ville
 │       ├── emd.rs              # EMD / EEMD / CEEMDAN, analytic signal, Hilbert-Huang spectrum
 │       ├── demod.rs            # one component's amplitude and frequency: analytic signal (a band), Teager-Kaiser (DESA-1)
-│       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes
+│       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes, a sound's lines band by band
 │       ├── pitch.rs            # pYIN (librosa's, to the bit) and the notes of its F0 path
 │       ├── beat.rs             # tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming
 │       ├── linalg.rs           # symmetric eig (Householder + divide and conquer), eigvals (Hessenberg + Francis QR), roots, LU, QR
@@ -202,7 +202,8 @@ just check      # everything that must pass before handing back:
     `w_source_uid` / `w_source_set_uid` / `w_source_ptr` (a source's lasting name and its audio in place; ABI 5); `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
     `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4); `a_tile`
     takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5); `a_beats` (the tempo and
-    the beats of a stretch; analysis ABI 6).
+    the beats of a stretch; analysis ABI 6); `a_subspace` takes the bands' decimation `d` and gives back the
+    stretch fitted and the decimation used (analysis ABI 7).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -487,6 +488,24 @@ just check      # everything that must pass before handing back:
   pointing at one (frequency, note, level; ESPRIT gives decay times); **List**, under the plot, opens them all as a
   table (`LinesDialog`: every line by frequency, those not drawn dimmed; Copy: tab-separated). `SubspaceSettings.svelte`
   holds the model's settings.
+  - **Band by band** (`tfr::subspace::banded`; Laroche, JASA 1993). At an audio rate the lines of a sound are far
+    closer than the model can tell on the whole band: snapshots of m = 64 samples last 1.5 ms at 44.1 kHz, and the
+    partials of a 110 Hz note came out wrong (222, 855, 597 Hz…). So the stretch, its ends tapered, is transformed
+    once, and each band's bins are taken as the whole spectrum of a signal d times shorter (the band and half a
+    band on each side: nothing filtered within, so white noise stays white and a line keeps its amplitude), its
+    model made on the middle three quarters, and only the lines of the band itself kept (one on a border, found by
+    two bands: once). The worker asks for bands decimated to 1.25 kHz at least (`subDecimation`: by 32 at 44.1 and
+    48 kHz, 64 bands 345 Hz wide; less when a band would not hold four snapshots: by 16 for m = 128), so a
+    snapshot lasts about 46 ms and lines 20 to 30 Hz apart are told apart (a hum's 50 and 100 Hz beside a voice's
+    123 Hz). 20 to 110 ms for the 16384 samples.
+  - **What is kept as a line** (with MDL or AIC): the eigenvalues are read above a floor 100 dB under the stretch's
+    power (a sound with no noise has no dust of lines); a line must stand over what the band's noise gives alone
+    (σ √(4 (ln(n/2) + 7) / n), a decaying one by its mean level: noise alone gives no line, a tone 10 dB under the
+    noise is one) and under twice the band's peak (lines over it only cancel each other); one that does not turn
+    half a cycle over the stretch is none; root-MUSIC reads a decaying line once (its two roots). The lines are
+    fitted on, and their levels are those at the start of, the middle three quarters of the stretch.
+  - **What it cannot do**: a glide or a vibrato is not a line. Over a third of a second a voice's partial comes out
+    as several lines a few hertz apart, a chirp as a row of them; their levels stay under the sound's.
 - **Empirical modes** (`tfr::emd`, `analysis/src/modes.rs`): EMD (Rilling's criterion, fixed siftings or
   S-number), EEMD, improved CEEMDAN, seeded so a view is stable. The worker decomposes the visible range plus a
   tenth on each side, keeps it (one decomposition, keyed by range, channel, settings and `session.version`) for

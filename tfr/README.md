@@ -14,7 +14,7 @@ the browser (WebAssembly, about 20 KB gzipped with the viewer's ABI) and, later,
 | `emd`       | empirical mode decomposition (EMD, EEMD, CEEMDAN), analytic signal, Hilbert-Huang spectrum      |
 | `pitch`     | F0 by pYIN (librosa's, to the bit) and the notes it holds                                         |
 | `beat`      | tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming          |
-| `subspace`  | high-resolution lines: MUSIC pseudospectrum, root-MUSIC, TLS-ESPRIT, the order by MDL / AIC     |
+| `subspace`  | high-resolution lines: MUSIC pseudospectrum, root-MUSIC, TLS-ESPRIT, the order by MDL / AIC; a sound's lines band by band |
 | `linalg`    | small dense linear algebra: symmetric eigen-decomposition, eigenvalues, polynomial roots, LU, QR |
 | `cost`      | the pre-diagnosis: estimated operations of a tile, before computing it                         |
 | `tile`, `grid` | any method on a screen-sized grid (linear, log or mel axis), for viewers                   |
@@ -92,6 +92,18 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   [Us₁ Us₂]ᵀ[Us₁ Us₂]; frequencies and dampings from Ψ's eigenvalues (without forward-backward averaging, which
   puts every root on the unit circle). Amplitudes and phases by least squares (Householder QR). In tiles: the
   pseudospectrum drawn from the noise's level to the strongest line's; the lines as points of energy A².
+  **`banded`**, for a segment sampled far above the spacing of its lines (a sound: Laroche, JASA 94, 1993, who
+  decimates subbands for the same reason): x, its ends tapered over a sixteenth, is transformed once (N, a power of
+  two); each of the 2d bands, N/(4d) bins wide, gives a real signal d times shorter, the inverse transform of
+  N/(2d) bins around it (the band and half a band on each side; the first and last lean on 0 and π) — x's lines
+  moved down by the first bin taken, white noise left white; the model is made on its middle three quarters and
+  the lines of the band itself are kept, ω = ω_band / d + the shift, α = α_band / d, one on a border once. With
+  MDL or AIC the eigenvalues are floored 100 dB under the segment's power, and a line is kept when it stands over
+  the highest point white noise of the band's variance gives (σ √(4 (ln(n/2) + 7) / n)) and under twice the
+  band's peak. Tested on partials 110 Hz apart at 44.1 kHz (0.05 Hz, 1 %: wrong by tens of hertz on the whole
+  band), a hum's harmonics beside a note, lines on the borders and at both ends of the spectrum, decays, noise
+  alone (no line), a tone 10 dB under the noise; not in `validation/` (no reference implementation to compare
+  with: its parts are the validated ones).
 - **pYIN** (`pitch`; Mauch & Dixon, ICASSP 2014; YIN: de Cheveigné & Kawahara, JASA 2002), as librosa's `pyin`
   (ISC): frames centred on t·hop, librosa's difference function 2(r(0) − r(τ)) − Σ_{j<τ} y², d′ = d / its running
   mean; troughs weighted by a Beta(2, 18) prior over 100 thresholds and a Boltzmann(2) prior over their rank;

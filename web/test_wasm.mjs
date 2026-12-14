@@ -272,6 +272,44 @@ ed.gc();
   ed.projectClose(sp);
 }
 
+// a_subspace: the partials of a low note at an audio rate (8 of 110 Hz at 44.1 kHz, 1/k), which a model of the whole
+// band at once (d = 1) misses, are found band by band (d = 8) to 0.1 Hz and 0.1 dB by both methods; ESPRIT reads a
+// decay; the stretch fitted and the decimation come back
+{
+  const r = 44100, n = 16384, hz = (l) => (l.omega * r) / (2 * Math.PI);
+  let seed = 1;
+  const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 31 - 1) * 1e-3;
+  const x = Float32Array.from({ length: n }, (_, t) => { let v = noise(); for (let k = 1; k <= 8; k++) v += (0.4 / k) * Math.cos((2 * Math.PI * 110 * k * t) / r + k); return v; });
+  const strong = (ls) => { const top = Math.max(...ls.map((l) => l.amplitude)); return ls.filter((l) => l.amplitude > top / 1000); };
+  for (const esprit of [false, true]) {
+    const b = an.subspace(x, { m: 64, esprit, d: 8, w0: (2 * Math.PI * 20) / r });
+    assert.deepEqual([b.start, b.len, b.d], [2048, 12288, 8]);
+    assert.equal(b.r, 2 * b.lines.length);
+    const ls = strong(b.lines);
+    assert.equal(ls.length, 8, `${ls.map(hz)}`);
+    ls.forEach((l, i) => {
+      assert.ok(Math.abs(hz(l) - 110 * (i + 1)) < 0.1, `${hz(l)} Hz for partial ${i + 1}`);
+      assert.ok(Math.abs(20 * Math.log10((l.amplitude * (i + 1)) / 0.4)) < 0.1, `partial ${i + 1} at ${l.amplitude}`);
+    });
+    assert.ok(b.pseudo.length === 1024 && b.pseudo.every((v) => Number.isFinite(v) && v <= 1e-6));
+    const whole = strong(an.subspace(x, { m: 64, esprit, d: 1, w0: (2 * Math.PI * 20) / r }).lines);
+    assert.ok(whole.length < 8 || whole.some((l, i) => Math.abs(hz(l) - 110 * (i + 1)) > 5), 'the whole band at once was not expected to find them');
+  }
+  const y = Float32Array.from({ length: n }, (_, t) => noise() / 10 + 0.5 * Math.exp(-t / (0.2 * r)) * Math.cos((2 * Math.PI * 330 * t) / r));
+  const [l] = strong(an.subspace(y, { m: 64, esprit: true, d: 8 }).lines);
+  assert.ok(Math.abs(hz(l) - 330) < 0.1 && Math.abs(1 / (l.damping * r) / 0.2 - 1) < 0.02, `${hz(l)} Hz, τ ${1 / (l.damping * r)} s`);
+  // as the page asks at 44.1 kHz (d = 32): a hum's 50 and 100 Hz beside a note of 123 Hz; noise alone has no line
+  const z = Float32Array.from({ length: n }, (_, t) => noise() + [[50, 0.06], [100, 0.04], [123, 0.2], [246, 0.1]].reduce((v, [f, a]) => v + a * Math.cos((2 * Math.PI * f * t) / r + f), 0));
+  for (const esprit of [false, true]) {
+    const b = an.subspace(z, { m: 64, esprit, d: 32 });
+    assert.deepEqual(b.lines.map((l) => Math.round(hz(l) * 10) / 10), [50, 100, 123, 246]);
+    assert.ok(Math.abs(b.lines[0].amplitude / 0.06 - 1) < 0.02 && b.d === 32);
+    assert.equal(an.subspace(Float32Array.from({ length: n }, () => 100 * noise()), { m: 64, esprit, d: 32 }).lines.length, 0);
+  }
+  assert.equal(an.subspace(x.subarray(0, 300), { d: 8 }).d, 1); // too short for bands
+  assert.throws(() => an.subspace(new Float32Array(4)), /too short/);
+}
+
 // a_beats: a click every half second is 120 beats per minute, each beat on a click (within two hops)
 {
   const r = 44100, x = new Float32Array(12 * r);
