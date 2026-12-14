@@ -107,11 +107,11 @@
   .sel-list { position: fixed; inset: auto; z-index: 60; box-sizing: border-box; margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain;
     background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: min(var(--radius), 10px);
     box-shadow: 0 8px 28px rgba(0, 0, 0, .25); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .sel-opt { display: flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; line-height: 18px; /* rows of 24 px, as a menu's */ border-radius: min(var(--radius), 6px); white-space: nowrap;
+  .sel-opt { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 6px; line-height: 18px; /* rows of 28 px, as a menu's */ border-radius: min(var(--radius), 6px); white-space: nowrap;
     cursor: default; user-select: none; -webkit-user-select: none; }
   .sel-opt.active { background: var(--faint); }
   .sel-opt[aria-selected='true'] { color: var(--accent); }
   .sel-opt[aria-disabled='true'] { color: var(--muted); opacity: .6; }
   .tick { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }
-  .sel-group { padding: 6px 10px 2px 26px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .sel-group { padding: 8px 10px 3px 26px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 </style>
