@@ -206,7 +206,8 @@ just check      # everything that must pass before handing back:
     takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5); `a_beats` (the tempo and
     the beats of a stretch; analysis ABI 6); `a_subspace` takes the bands' decimation `d` and gives back the
     stretch fitted and the decimation used (analysis ABI 7); `a_notes` (the notes of a stretch where several sound
-    together; analysis ABI 8).
+    together; analysis ABI 8); `a_pyin` and `a_notes` take the grid's `a4` (Hz; 0: found) and `a_pyin` gives the
+    tuning back (analysis ABI 9).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -465,12 +466,14 @@ just check      # everything that must pass before handing back:
   piano, a guitar, a harp): the spectrogram (frames of about 93 ms, bands 0.15 ERB wide) fitted by a sum of notes,
   each a comb of partials at k·f0·√(1 + B k²) (a stiff string) under its own smooth envelope (after Vincent, Bertin
   & Badeau 2010), with a penalty λ Σ √h that prefers few notes (β-divergence, β = 1/2, multiplicative updates);
-  two fits: every note of the range, then the notes heard, each at its own f0 and B. A note starts over a floor
+  two fits: every note of the range, then the notes heard, each at its own f0 and B. **The notes looked for are the
+  keys of the equal-tempered scale** (the grid, below), and a note is held within 20 cents of it: one further has
+  slid onto another note's partials, and is fitted again near the grid. A note starts over a floor
   under the loudest note around it (−20 dB; the view's **Floor**), its start read where its partials' bands rise;
   one that leads less than a third of its own spectrum is another note's partial. **Partials**: Stiff, or
   Harmonic (no B fitted).
   - Measured (`cargo run --release -p tfr --example multipitch`; a note found: the same key within 50 ms): struck
-    strings, precision 0.80, recall 0.90; the same scenarios on a sampled piano, 0.88 and 0.94. What it finds that
+    strings, precision 0.82, recall 0.90; the same scenarios on a sampled piano, 0.88 and 0.94. What it finds that
     was not played is mostly short and 15 to 25 dB under the loudest note. It may take a soft note an octave or a
     twelfth over a loud one for its partial; the lowest octave is the least sure.
   - In the page (`engine-worker.js` `chordsOf`): about 30 ms per second of sound in WebAssembly, the model keeping

@@ -28,7 +28,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 8;
+pub const ABI: u32 = 9;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);

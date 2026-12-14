@@ -111,7 +111,10 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   parabolic refinement; observations on 0.1-semitone bins × voiced / unvoiced; a triangular local transition
   (35.92 octaves/s), 1 % voicing switches, Viterbi with transitions under 1e-4 pruned. Same F0 path, voicing and
   probabilities as librosa (1e-15), twice as fast. `notes`: voiced runs cut where the rounded semitone changes for
-  at least n frames (vibrato and scoops stay in the note), named from their median pitch.
+  at least n frames (vibrato and scoops stay in the note), named from their median pitch. `tuning`: how far the
+  path is from A4 = 440 Hz (the circular mean of its voiced frames' place between two semitones; 4 cents on a
+  melody 45 cents sharp with vibrato); `notes_at` cuts the notes on the grid of any A4, so a voice tuned between
+  two semitones of 440 Hz keeps its notes whole.
 - **Several notes at once** (`multipitch`): the notes of a harmonic or nearly harmonic instrument where they
   sound together. The spectrogram (Hann frames of about 93 ms, magnitudes pooled in bands 0.15 ERB wide) is fitted
   by a sum of notes, V(f, t) ≈ Σ_p h_p(t) w_p(f), each w_p a comb of partials at k f_p √(1 + B_p k²) (a stiff
@@ -119,13 +122,15 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   IEEE TASLP 2010), plus a few smooth bumps for what has no partials. Minimized: the β-divergence (β = 1/2) plus
   λ Σ √h, which prefers few notes, by multiplicative updates (Févotte & Idier, Neural Computation 2011). Two
   fits: every note of the range, harmonic; then the notes heard, each at its own (f_p, B_p) (`stiffness`: the
-  comb that collects most of the note's spectrum, in frames four times as long). `tuning` gives the instrument's
-  distance from A4 = 440 Hz. A note starts where its h_p passes a floor under the loudest note around it, its
+  comb that collects most of the note's spectrum, in frames four times as long). The notes looked for are the keys
+  of the equal-tempered scale from an A4 that is given (`Multipitch::a4`: 415, 442…) or the instrument's own:
+  `tuning` gives its distance from 440 Hz (within a quarter tone), then the middle of the notes as fitted, each
+  counted as loud as it is; a note more than 20 cents from that grid is fitted again near it. A note starts where its h_p passes a floor under the loudest note around it, its
   start read where the bands of its partials rise most; it must lead a third of its spectrum, else it is another
   note's partial. Tested on struck strings (`signals::string`): the notes of a chord and their starts (25 ms),
-  the tuning (3 cents), B (25 %), an octave, a key struck twice, the same notes 40 dB quieter, silence, noise.
+  the tuning (3 cents), an A4 given (415 Hz), B (25 %), an octave, a key struck twice, the same notes 40 dB quieter, silence, noise.
   Measured by `examples/multipitch.rs` on notes that are known (found: the same key within 50 ms): precision
-  0.80 and recall 0.90 on struck strings, 0.88 and 0.94 on a sampled piano; it may take a soft note an octave or
+  0.82 and recall 0.90 on struck strings, 0.88 and 0.94 on a sampled piano; it may take a soft note an octave or
   a twelfth over a loud one for its partial. Not in `validation/` (no reference implementation of this method).
 - **Tempo and beats** (`beat`; Ellis, J. New Music Research 36, 2007), with librosa's `beat_track` choices (ISC):
   `onset_strength` (a Slaney mel bank of 128 bands over a periodic-Hann STFT, frames centred on t·hop; power in dB

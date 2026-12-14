@@ -18,7 +18,8 @@
 //! 1. [`Bands`]: Hann frames of about 93 ms, their magnitudes pooled into bands 0.15 ERB wide (Glasberg & Moore
 //!    1990; never under a bin). Low partials stay apart, the high ones of a low note merge into a smooth slope: what
 //!    cannot tell two notes apart no longer misleads.
-//! 2. [`tuning`]: how far the instrument is from A4 = 440 Hz, from the mean spectrum.
+//! 2. The grid. The notes looked for are the keys of the equal-tempered scale, from an A4 that is given, or the
+//!    instrument's own: [`tuning`], how far it is from 440 Hz, from the mean spectrum.
 //! 3. The fit. The h_p(t) and the envelopes minimize D(V | Σ h w) + λ Σ_t Σ_p √h_p(t): D the β-divergence with
 //!    β = 1/2, the penalty of the same degree (the answer does not depend on how loud the sound is). Many sets of
 //!    notes explain a spectrum about as well (a note, or the note and its octave): the penalty picks the one with
@@ -28,8 +29,10 @@
 //!    All the notes of the range at first, harmonic (the lowest strings from B = 1e-4); those never heard are then
 //!    left out.
 //! 4. [`stiffness`]: each note left gets its own f_p and B_p, the comb that collects most of its spectrum: the
-//!    frames where it sounds, less what the other notes explain there, read in frames four times as long. The fit
-//!    is done again with the partials in their places.
+//!    frames where it sounds, less what the other notes explain there, read in frames four times as long. The
+//!    tuning is then read from the notes themselves (the middle one, each counted as loud as it is), and a note
+//!    more than 20 cents from that grid, which has slid onto another note's partials, is fitted again near it.
+//!    The fit is done again with the partials in their places.
 //! 5. The notes. A note starts where its h_p(t) passes the floor (under the loudest note around it) and lasts while
 //!    it stays within 6 dB of it; its start is read in the spectrogram itself, where the bands of its partials rise
 //!    most; a sharp rise while it lasts is the note struck again. A note must lead somewhere: a third of what it
@@ -79,6 +82,9 @@ pub struct Multipitch {
     pub min_note: f64,
     /// Fit each note's inharmonicity (a piano, a guitar); without it the partials are harmonic.
     pub stiff: bool,
+    /// The A above middle C the keys are named from, in Hz (415, 440, 442…); `None`: the instrument's own, within
+    /// a quarter tone of 440 Hz ([`tuning`]).
+    pub a4: Option<f64>,
 }
 
 impl Multipitch {
@@ -97,6 +103,7 @@ impl Multipitch {
             floor_db: -20.0,
             min_note: 0.03,
             stiff: true,
+            a4: None,
         }
     }
 }
@@ -108,9 +115,9 @@ pub struct Note {
     pub start: usize,
     /// Where it ends, in samples.
     pub end: usize,
-    /// MIDI number (69 = A4).
+    /// MIDI number (69 = A4), on the instrument's grid.
     pub midi: u8,
-    /// Its pitch as fitted, in fractional MIDI (midi + cents / 100, re A4 = 440 Hz).
+    /// Its pitch as fitted, in fractional MIDI re A4 = 440 Hz (its key plus the tuning and its own deviation).
     pub pitch: f64,
     /// Its loudest level: the sum of its partials' amplitudes, in dB (re 1).
     pub level: f64,
@@ -123,7 +130,8 @@ pub struct Note {
 pub struct Transcription {
     /// The notes, by start.
     pub notes: Vec<Note>,
-    /// The instrument's tuning, in cents from A4 = 440 Hz (−50 … 50).
+    /// The instrument's tuning as its notes were fitted, in cents from A4 = 440 Hz (−50 … 50 when estimated; from
+    /// the A4 given otherwise: about −101 for 415 Hz). The keys are named on that grid.
     pub tuning: f64,
     /// Samples per frame step.
     pub hop: usize,
@@ -292,9 +300,16 @@ pub fn tuning(spec: &[f64], df: f64) -> f64 {
 
 /// The fundamental and the inharmonicity of a stiff string from the magnitude spectrum of its sound (`df` Hz per
 /// bin, partials read up to `fhi` Hz): the (f0, B) whose comb k·f0·√(1 + B k²) collects most of it, Σ_k √S(f_k),
-/// f0 within 40 cents of `near`, B within `b` (its lowest and highest). With fewer than three partials under `fhi`,
-/// B is the lowest allowed and only f0 is fitted. Returns (f0, B).
-pub fn stiffness(spec: &[f64], df: f64, near: f64, b: (f64, f64), fhi: f64) -> (f64, f64) {
+/// f0 within `reach` cents of `near`, B within `b` (its lowest and highest). With fewer than three partials under
+/// `fhi`, B is the lowest allowed and only f0 is fitted. Returns (f0, B).
+pub fn stiffness(
+    spec: &[f64],
+    df: f64,
+    (near, reach): (f64, f64),
+    b: (f64, f64),
+    fhi: f64,
+) -> (f64, f64) {
+    let reach = reach.clamp(1.0, 50.0);
     let (bmin, bmax) = (b.0.max(0.0), b.1.max(b.0).max(0.0));
     let fhi = fhi.min((spec.len() as f64 - 2.0) * df);
     let hz = |c: f64| near * 2f64.powf(c / 1200.0);
@@ -302,7 +317,7 @@ pub fn stiffness(spec: &[f64], df: f64, near: f64, b: (f64, f64), fhi: f64) -> (
     // the same partials for every candidate: those the stiffest and sharpest one keeps under fhi
     let count = |b: f64| {
         (1..=192)
-            .take_while(|&k| partial(hz(40.0), b, k) <= fhi)
+            .take_while(|&k| partial(hz(reach), b, k) <= fhi)
             .count()
     };
     let stiff = count(0.0) >= 3 && bmax > bmin;
@@ -326,19 +341,19 @@ pub fn stiffness(spec: &[f64], df: f64, near: f64, b: (f64, f64), fhi: f64) -> (
     let (mut c, mut s, mut best) = (0.0, 0.0, f64::NEG_INFINITY);
     for i in 0..=20 {
         for j in 0..=if stiff { 24 } else { 0 } {
-            let (ci, sj) = (-40.0 + 4.0 * i as f64, j as f64 / 24.0);
+            let (ci, sj) = (reach * (i as f64 / 10.0 - 1.0), j as f64 / 24.0);
             let v = score(ci, sj);
             if v > best {
                 (c, s, best) = (ci, sj, v);
             }
         }
     }
-    let (mut dc, mut ds) = (2.0, 1.0 / 48.0);
+    let (mut dc, mut ds) = (reach / 20.0, 1.0 / 48.0);
     for _ in 0..4 {
         let (c0, s0) = (c, s);
         for i in -2i32..=2 {
             for j in if stiff { -2i32..=2 } else { 0..=0 } {
-                let ci = (c0 + dc * i as f64).clamp(-40.0, 40.0);
+                let ci = (c0 + dc * i as f64).clamp(-reach, reach);
                 let sj = (s0 + ds * j as f64).clamp(0.0, 1.0);
                 let v = score(ci, sj);
                 if v > best {
@@ -350,6 +365,23 @@ pub fn stiffness(spec: &[f64], df: f64, near: f64, b: (f64, f64), fhi: f64) -> (
         ds /= 2.0;
     }
     (hz(c), stiffness(s))
+}
+
+/// A note stays within this many cents of the instrument's grid (an octave stretched by a piano's tuner is less,
+/// but for the last keys at both ends).
+const GRID: f64 = 20.0;
+
+/// The middle value of (value, weight) pairs: the one at which half the weight is passed.
+fn median(mut of: Vec<(f64, f64)>) -> Option<f64> {
+    of.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = of.iter().map(|f| f.1).sum::<f64>() / 2.0;
+    let mut sum = 0.0;
+    of.iter()
+        .find(|f| {
+            sum += f.1;
+            sum >= half
+        })
+        .map(|f| f.0)
 }
 
 /// The inharmonicity is read in frames this many times longer than the fit's.
@@ -853,13 +885,18 @@ pub fn transcribe(x: &[f64], rate: f64, p: &Multipitch) -> Transcription {
     let fhi = p.fmax.min(0.45 * rate);
     let hz = |m: u8, cents: f64| 440.0 * 2f64.powf((m as f64 - 69.0 + cents / 100.0) / 12.0);
     // the notes the frame can tell from the zero frequency and that have a partial under the top
+    // the grid given, in cents from 440 Hz (a NaN or a negative A4 is none)
+    let given =
+        p.a4.filter(|a| *a > 0.0 && a.is_finite())
+            .map(|a| 1200.0 * (a / 440.0).log2());
+    let base = given.unwrap_or(0.0);
     let range: Vec<u8> = (p.lo..=p.hi.min(127))
-        .filter(|&m| hz(m, 0.0) >= 2.5 * df && hz(m, 0.0) < fhi - 3.0 * df)
+        .filter(|&m| hz(m, base) >= 2.5 * df && hz(m, base) < fhi - 3.0 * df)
         .collect();
     let Some(&lowest) = range.first() else {
         return none();
     };
-    let bands = Bands::new(rate, n, hz(lowest, -50.0) - 2.0 * df, fhi);
+    let bands = Bands::new(rate, n, hz(lowest, base - 50.0) - 2.0 * df, fhi);
     let (nb, top) = (bands.len(), bands.top());
     if nb < 8 || x.is_empty() {
         return none();
@@ -875,8 +912,8 @@ pub fn transcribe(x: &[f64], rate: f64, p: &Multipitch) -> Transcription {
         return none();
     }
 
-    // 2. the tuning; 3. every note of the range and the noise, each frame's spectrum shared out at first
-    let cents = tuning(&mean, df);
+    // 2. the grid; 3. every note of the range and the noise, each frame's spectrum shared out at first
+    let cents = given.unwrap_or_else(|| tuning(&mean, df));
     let mut voices: Vec<Voice> = range
         .iter()
         .map(|&m| {
@@ -968,20 +1005,39 @@ pub fn transcribe(x: &[f64], rate: f64, p: &Multipitch) -> Transcription {
                 }
             }
         });
-        for (q, voice) in voices
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, v)| v.midi != NOISE)
-        {
-            let spec = &own[q * top..][..top];
-            let (f0, b) = stiffness(
-                spec,
-                df / LONG as f64,
-                voice.f0,
-                (0.0, stiffest(voice.midi)),
-                fhi,
-            );
-            voice.place(f0, b, &bands);
+        let notes: Vec<usize> = (0..j).filter(|&q| voices[q].midi != NOISE).collect();
+        let spec = |q: usize| &own[q * top..][..top];
+        let mut placed: Vec<(f64, f64)> = notes
+            .iter()
+            .map(|&q| {
+                let near = (voices[q].f0, 40.0);
+                stiffness(
+                    spec(q),
+                    df / LONG as f64,
+                    near,
+                    (0.0, stiffest(voices[q].midi)),
+                    fhi,
+                )
+            })
+            .collect();
+        // The instrument's tuning as its notes say it: a note far from that grid has slid onto another note's
+        // partials, and is fitted again near the grid.
+        let dev = |q: usize, f0: f64| 1200.0 * (f0 / hz(voices[q].midi, 0.0)).log2();
+        let by: Vec<(f64, f64)> = notes
+            .iter()
+            .zip(&placed)
+            .map(|(&q, f)| (dev(q, f.0), peak(&h, j, q)))
+            .collect();
+        let middle = median(by).unwrap_or(cents);
+        for (i, &q) in notes.iter().enumerate() {
+            if (dev(q, placed[i].0) - middle).abs() > GRID {
+                let near = (hz(voices[q].midi, middle), GRID);
+                let b = (0.0, stiffest(voices[q].midi));
+                placed[i] = stiffness(spec(q), df / LONG as f64, near, b, fhi);
+            }
+        }
+        for (&q, &(f0, b)) in notes.iter().zip(&placed) {
+            voices[q].place(f0, b, &bands);
         }
         fit(
             &v,
@@ -994,23 +1050,14 @@ pub fn transcribe(x: &[f64], rate: f64, p: &Multipitch) -> Transcription {
         );
     }
 
-    // the tuning as the notes were fitted: the middle one, each counted as loud as it was
-    let mut fitted: Vec<(f64, f64)> = voices
+    // the tuning as the notes were fitted
+    let fitted: Vec<(f64, f64)> = voices
         .iter()
         .enumerate()
         .filter(|(_, v)| v.midi != NOISE)
         .map(|(q, v)| (1200.0 * (v.f0 / hz(v.midi, 0.0)).log2(), peak(&h, j, q)))
         .collect();
-    fitted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let half = fitted.iter().map(|f| f.1).sum::<f64>() / 2.0;
-    let mut sum = 0.0;
-    let tuned = fitted
-        .iter()
-        .find(|f| {
-            sum += f.1;
-            sum >= half
-        })
-        .map_or(cents, |f| f.0);
+    let tuned = median(fitted).unwrap_or(cents);
 
     let fit = Fitted {
         v: &v,
@@ -1185,7 +1232,13 @@ mod tests {
             frames_each(&x[..2 * n], n, n / 4, top, |_, mag| {
                 mean.iter_mut().zip(mag).for_each(|(m, s)| *m += s)
             });
-            let (f, got) = stiffness(&mean, RATE / n as f64, hz(45.0), (0.0, 1e-3), 8000.0);
+            let (f, got) = stiffness(
+                &mean,
+                RATE / n as f64,
+                (hz(45.0), 40.0),
+                (0.0, 1e-3),
+                8000.0,
+            );
             assert!(
                 (1200.0 * (f / f0).log2()).abs() < 3.0,
                 "f0 {f} for {f0}, B {got} for {b}"
@@ -1238,6 +1291,40 @@ mod tests {
             },
         );
         assert!(plain.notes.iter().all(|n| n.stiffness == 0.0));
+    }
+
+    #[test]
+    fn the_a4_given() {
+        // a chord at A4 = 415 Hz (101 cents under 440): told so, the keys are those played and the tuning reads
+        // −101 cents within 3; left to itself, it reads the nearest grid: a semitone under, in tune within 3 cents
+        let played = [(57u8, 0.2), (61, 0.2), (64, 0.2)];
+        let cents = 1200.0 * (415.0f64 / 440.0).log2();
+        let x = strings(&played.map(|(m, at)| (m, at, 0.0)), 1.2, cents);
+        let told = transcribe(
+            &x,
+            RATE,
+            &Multipitch {
+                a4: Some(415.0),
+                ..settings()
+            },
+        );
+        assert!((told.tuning - cents).abs() < 3.0, "{}", told.tuning);
+        for (n, (m, _)) in found(&told, &played).iter().zip(played) {
+            assert!((n.pitch - (m as f64 + cents / 100.0)).abs() < 0.05, "{n:?}");
+        }
+        let alone = transcribe(&x, RATE, &settings());
+        assert!(
+            (alone.tuning - (cents + 100.0)).abs() < 3.0,
+            "{}",
+            alone.tuning
+        );
+        found(&alone, &played.map(|(m, at)| (m - 1, at)));
+        // an A4 that cannot be is none given
+        let odd = Multipitch {
+            a4: Some(f64::NAN),
+            ..settings()
+        };
+        assert_eq!(transcribe(&x, RATE, &odd), alone);
     }
 
     #[test]

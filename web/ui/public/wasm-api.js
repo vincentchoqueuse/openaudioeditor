@@ -29,7 +29,7 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 5, A_ABI = 8;
+const W_ABI = 5, A_ABI = 9;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
@@ -379,14 +379,16 @@ export class Analysis {
   // the notes of a mono signal where several sound together (a_notes: a piano, a guitar): { notes: [{ start, end
   //   (samples), midi, pitch (fractional MIDI, as fitted), level (dB), stiffness (the string's inharmonicity B) }],
   //   tuning (cents from A4 = 440 Hz), frames, found (the notes found: more than notes.length past `cap`) }.
-  //   lo … hi: the notes looked for (MIDI); floorDb: a note starts that far under the loudest around it.
-  multipitch(x, rate, { lo = 21, hi = 108, floorDb = -20, stiff = true, cap = 16384 } = {}) {
+  //   lo … hi: the notes looked for (MIDI); floorDb: a note starts that far under the loudest around it; a4: the
+  //   A4 the keys are named from (Hz; 0: the instrument's own, within a quarter tone of 440). The tuning is the
+  //   one fitted: the keys are on that grid.
+  multipitch(x, rate, { lo = 21, hi = 108, floorDb = -20, stiff = true, a4 = 0, cap = 16384 } = {}) {
     const inBytes = Math.max(4, x.byteLength);
     const ip = this.a.a_alloc(inBytes), np = this.a.a_alloc(cap * 48), op = this.a.a_alloc(24);
     try {
       new Float32Array(this.mem, ip, x.length).set(x);
-      const n = this.a.a_notes(ip, x.length, rate, lo, hi, floorDb, stiff ? 1 : 0, np, cap, op);
-      if (n < 0) throw new Error('notes: the rate must be positive, the range within 0 – 127, the floor under 0 dB');
+      const n = this.a.a_notes(ip, x.length, rate, lo, hi, floorDb, stiff ? 1 : 0, a4, np, cap, op);
+      if (n < 0) throw new Error('notes: the rate must be positive, the range within 0 – 127, the floor under 0 dB, A4 within an octave of 440 Hz');
       const v = new Float64Array(this.mem, np, n * 6), [tuning, frames, found] = new Float64Array(this.mem, op, 3);
       const notes = Array.from({ length: n }, (_, i) => ({ start: v[6 * i], end: v[6 * i + 1], midi: v[6 * i + 2], pitch: v[6 * i + 3], level: v[6 * i + 4], stiffness: v[6 * i + 5] }));
       return { notes, tuning, frames, found };
@@ -396,19 +398,21 @@ export class Analysis {
   }
 
   // the F0 path by pYIN (frames centred on t·hop) and its notes: { f0: Float32Array (NaN unvoiced), vp: Float32Array
-  //   (voiced probability), notes: [{ start, end, midi, pitch }] (frames; pitch in fractional MIDI) }
-  pyin(x, rate, { fmin = 65.41, fmax = 2093, frame = 2048, hop = frame / 4, minNote = 5, cap = 4096 } = {}) {
+  //   (voiced probability), notes: [{ start, end, midi, pitch }] (frames; pitch in fractional MIDI re 440 Hz),
+  //   tuning (cents from A4 = 440 Hz: the grid the notes are cut and named on) }. a4: that grid's A4 in Hz, or 0
+  //   for the path's own tuning (within a quarter tone of 440).
+  pyin(x, rate, { fmin = 65.41, fmax = 2093, frame = 2048, hop = frame / 4, minNote = 5, a4 = 0, cap = 4096 } = {}) {
     const inBytes = Math.max(4, x.byteLength), frames = 1 + Math.floor((x.length + 2 * Math.floor(frame / 2) - frame) / hop);
-    const ip = this.a.a_alloc(inBytes), fp = this.a.a_alloc(frames * 4), vp = this.a.a_alloc(frames * 4), np = this.a.a_alloc(cap * 16), kp = this.a.a_alloc(4);
+    const ip = this.a.a_alloc(inBytes), fp = this.a.a_alloc(frames * 4), vp = this.a.a_alloc(frames * 4), np = this.a.a_alloc(cap * 16), kp = this.a.a_alloc(4), gp = this.a.a_alloc(8);
     try {
       new Float32Array(this.mem, ip, x.length).set(x);
-      const n = this.a.a_pyin(ip, x.length, rate, fmin, fmax, frame, hop, minNote, fp, vp, np, cap, kp);
-      if (n < 0) throw new Error('pYIN: the frame is too short for the lowest note, or the range is outside 0 – Nyquist');
+      const n = this.a.a_pyin(ip, x.length, rate, fmin, fmax, frame, hop, minNote, a4, fp, vp, np, cap, kp, gp);
+      if (n < 0) throw new Error('pYIN: the frame is too short for the lowest note, the range is outside 0 – Nyquist, or A4 is not within an octave of 440 Hz');
       const k = new Uint32Array(this.mem, kp, 1)[0], nb = new Float32Array(this.mem, np, k * 4);
       const notes = Array.from({ length: k }, (_, i) => ({ start: nb[4 * i], end: nb[4 * i + 1], midi: nb[4 * i + 2], pitch: nb[4 * i + 3] }));
-      return { f0: new Float32Array(this.mem, fp, n).slice(), vp: new Float32Array(this.mem, vp, n).slice(), notes };
+      return { f0: new Float32Array(this.mem, fp, n).slice(), vp: new Float32Array(this.mem, vp, n).slice(), notes, tuning: new Float64Array(this.mem, gp, 1)[0] };
     } finally {
-      this.a.a_free(ip, inBytes); this.a.a_free(fp, frames * 4); this.a.a_free(vp, frames * 4); this.a.a_free(np, cap * 16); this.a.a_free(kp, 4);
+      this.a.a_free(ip, inBytes); this.a.a_free(fp, frames * 4); this.a.a_free(vp, frames * 4); this.a.a_free(np, cap * 16); this.a.a_free(kp, 4); this.a.a_free(gp, 8);
     }
   }
 

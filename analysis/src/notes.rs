@@ -12,9 +12,10 @@ pub const PER_NOTE: usize = 6;
 /// its MIDI number, its pitch as fitted (fractional MIDI), its loudest level (dB) and its inharmonicity B; `info`
 /// holds 3 f64: the tuning (cents from A4 = 440 Hz), the frames analysed and the notes found (which may be more
 /// than `cap`). The notes looked for are `lo` … `hi` (MIDI), a note starts `floor_db` dB under the loudest note
-/// around it (negative), `stiff` ≠ 0 fits each note's inharmonicity.
+/// around it (negative), `stiff` ≠ 0 fits each note's inharmonicity, `a4` is the A4 the keys are named from in
+/// Hz, or 0 for the instrument's own (within a quarter tone of 440 Hz).
 /// Returns the notes written (at most `cap`, by start), or −1 if the rate is not positive, the range is not
-/// lo ≤ hi ≤ 127 or the floor is not a negative number.
+/// lo ≤ hi ≤ 127, the floor is not a negative number or the A4 is neither 0 nor within an octave of 440 Hz.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn a_notes(
@@ -25,13 +26,15 @@ pub unsafe extern "C" fn a_notes(
     hi: u32,
     floor_db: f64,
     stiff: u32,
+    a4: f64,
     out: *mut f64,
     cap: usize,
     info: *mut f64,
 ) -> i32 {
     // comparisons that a NaN fails too
     let positive = rate > 0.0 && rate.is_finite();
-    if !positive || lo > hi || hi > 127 || floor_db.is_nan() || floor_db >= 0.0 {
+    let floor = floor_db < 0.0; // a NaN fails it too
+    if !positive || lo > hi || hi > 127 || !floor || !crate::pitch::a4_ok(a4) {
         return -1;
     }
     let xs: Vec<f64> = std::slice::from_raw_parts(x, len)
@@ -43,6 +46,7 @@ pub unsafe extern "C" fn a_notes(
         hi: hi as u8,
         floor_db: floor_db.max(-60.0),
         stiff: stiff != 0,
+        a4: (a4 > 0.0).then_some(a4),
         ..Multipitch::new(rate)
     };
     let t = transcribe(&xs, rate, &p);
@@ -85,6 +89,7 @@ mod tests {
                 .for_each(|(o, v)| *o += *v as f32);
         }
         let (mut out, mut info) = (vec![0f64; PER_NOTE * 64], [0f64; 3]);
+        let a4 = std::cell::Cell::new(0.0);
         let call = |x: &[f32], lo, hi, floor, out: &mut [f64], cap, info: &mut [f64; 3]| unsafe {
             a_notes(
                 x.as_ptr(),
@@ -94,6 +99,7 @@ mod tests {
                 hi,
                 floor,
                 1,
+                a4.get(),
                 out.as_mut_ptr(),
                 cap,
                 info.as_mut_ptr(),
@@ -115,6 +121,20 @@ mod tests {
         assert_eq!(call(&x, 88, 45, -20.0, &mut out, 64, &mut info), -1);
         assert_eq!(call(&x, 45, 200, -20.0, &mut out, 64, &mut info), -1);
         assert_eq!(call(&x, 45, 88, f64::NAN, &mut out, 64, &mut info), -1);
+        // told A4 = 466.16 Hz (a semitone up), the same chord is named a semitone down, on a grid 100 cents over
+        // 440 Hz's
+        a4.set(440.0 * 2f64.powf(1.0 / 12.0));
+        let n = call(&x, 45, 88, -20.0, &mut out, 64, &mut info) as usize;
+        let named = out[..n * PER_NOTE].as_chunks::<PER_NOTE>().0;
+        let keys: Vec<f64> = named.iter().map(|n| n[2]).collect();
+        assert!(
+            [56.0, 60.0, 63.0].iter().all(|k| keys.contains(k)),
+            "{keys:?}"
+        );
+        assert!((info[0] - 100.0).abs() < 3.0, "{}", info[0]);
+        a4.set(30.0);
+        assert_eq!(call(&x, 45, 88, -20.0, &mut out, 64, &mut info), -1);
+        a4.set(0.0);
         // nothing in silence, nothing in no sound at all
         assert_eq!(
             call(&[0f32; 4000], 21, 108, -20.0, &mut out, 64, &mut info),

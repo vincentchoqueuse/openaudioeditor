@@ -345,6 +345,27 @@ ed.gc();
   assert.deepEqual(an.multipitch(x, r, { lo: 60, hi: 63 }).notes.filter((n) => n.level > top - 10).map((n) => n.midi), [61, 62]);
   assert.deepEqual(an.multipitch(new Float32Array(r), r).notes, []);
   assert.throws(() => an.multipitch(x, r, { lo: 90, hi: 60 }), /range/);
+  // the grid: told A4 = 415 Hz, the same notes are a key higher, on a grid 101 cents under 440 Hz (within 3)
+  const low = an.multipitch(x, r, { a4: 415 });
+  assert.ok(Math.abs(low.tuning - 1200 * Math.log2(415 / 440)) < 3, `${low.tuning} ct`);
+  for (const [m, at] of played) assert.ok(low.notes.some((n) => near(n, [m + 1, at])), `note ${m + 1} at A4 = 415: ${JSON.stringify(low.notes.map((n) => n.midi))}`);
+  assert.throws(() => an.multipitch(x, r, { a4: 30 }), /A4/);
+}
+
+// a_pyin's grid: a tone 40 cents over A4 with a vibrato of ±15 cents wavers across the border of 440 Hz's semitones;
+// its own tuning is found (within 4 cents) and it is one note, A4; told an A4 a semitone over it, it is the key below
+{
+  const r = 22050, f0 = 440 * 2 ** (40 / 1200);
+  let ph = 0;
+  const x = Float32Array.from({ length: r }, (_, i) => { ph += (2 * Math.PI * f0 * 2 ** ((15 / 1200) * Math.sin((2 * Math.PI * 5.5 * i) / r))) / r; return 0.5 * Math.sin(ph); });
+  const own = an.pyin(x, r, { frame: 1024, hop: 256, minNote: 4 });
+  assert.ok(Math.abs(own.tuning - 40) < 4, `${own.tuning} ct`);
+  assert.deepEqual(own.notes.map((n) => n.midi), [69]);
+  assert.ok(Math.abs(own.notes[0].pitch - 69.4) < 0.05, `pitch ${own.notes[0].pitch}`);
+  const told = an.pyin(x, r, { frame: 1024, hop: 256, minNote: 4, a4: f0 * 2 ** (1 / 12) }); // the tone a key under that A4
+  assert.ok(Math.abs(told.tuning - 140) < 1e-9, `${told.tuning} ct`);
+  assert.deepEqual(told.notes.map((n) => n.midi), [68]);
+  assert.throws(() => an.pyin(x, r, { a4: 1000 }), /A4/);
 }
 
 console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);

@@ -414,22 +414,56 @@ pub struct Note {
     pub start: usize,
     /// One past the last frame.
     pub end: usize,
-    /// MIDI number (69 = A4, 440 Hz).
+    /// MIDI number (69 = A4), on the grid the notes were cut on.
     pub midi: u8,
-    /// Its median pitch, in fractional MIDI (the intonation: midi + cents / 100).
+    /// Its median pitch, in fractional MIDI re A4 = 440 Hz (the intonation: its key, the grid's tuning and its
+    /// own cents / 100).
     pub pitch: f64,
+}
+
+/// How far from A4 = 440 Hz an F0 path is tuned, in cents (−50 … 50): the mean place of its voiced frames between
+/// two semitones, taken around the circle of a semitone (50 cents up is 50 cents down), so a vibrato is read at its
+/// centre. 0 for a path with no voiced frame. A voice that drifts has no tuning to find: it reads where it stays
+/// most.
+pub fn tuning(track: &Track) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (&f, &v) in track.f0.iter().zip(&track.voiced) {
+        if v && f > 0.0 {
+            let turn = 2.0 * core::f64::consts::PI * 12.0 * (f / 440.0).log2();
+            re += turn.cos();
+            im += turn.sin();
+        }
+    }
+    if re == 0.0 && im == 0.0 {
+        return 0.0;
+    }
+    100.0 * im.atan2(re) / (2.0 * core::f64::consts::PI)
 }
 
 /// The notes of an F0 path: each voiced run cut into stretches on one semitone (the pitch rounded); a stretch
 /// shorter than `min_frames` (a vibrato's swing, a scoop, a slide) joins the one before it (the next one at the
-/// start of a run); notes shorter than `min_frames` are dropped. Each note is named from its median pitch.
+/// start of a run); notes shorter than `min_frames` are dropped. Each note is named from its median pitch. The
+/// semitones are those of A4 = 440 Hz: [`notes_at`] takes another grid.
 pub fn notes(track: &Track, min_frames: usize) -> Vec<Note> {
+    notes_at(track, min_frames, 440.0)
+}
+
+/// [`notes`] on the equal-tempered grid of an A4 at `a4` Hz (442, 415; 440 · 2^(c / 1200) for a tuning of c cents,
+/// as [`tuning`] finds): an instrument tuned between two semitones of 440 Hz would have each of its notes cut in
+/// two wherever it wavers across the border. An `a4` that is not a positive number is 440.
+pub fn notes_at(track: &Track, min_frames: usize, a4: f64) -> Vec<Note> {
     let min_frames = min_frames.max(1);
+    let a4 = if a4 > 0.0 && a4.is_finite() {
+        a4
+    } else {
+        440.0
+    };
+    let shift = 12.0 * (a4 / 440.0).log2(); // the grid's place, in semitones from 440 Hz's
     let midi: Vec<Option<f64>> = track
         .f0
         .iter()
         .zip(&track.voiced)
-        .map(|(&f, &v)| (v && f > 0.0).then(|| 69.0 + 12.0 * (f / 440.0).log2()))
+        .map(|(&f, &v)| (v && f > 0.0).then(|| 69.0 + 12.0 * (f / a4).log2()))
         .collect();
     let mut out = Vec::new();
     let mut t = 0;
@@ -486,7 +520,7 @@ pub fn notes(track: &Track, min_frames: usize) -> Vec<Note> {
                     start: a,
                     end: b,
                     midi: pitch.round().clamp(0.0, 127.0) as u8,
-                    pitch,
+                    pitch: pitch + shift,
                 }),
             }
         }
@@ -585,5 +619,34 @@ mod tests {
         let ns = notes(&tr, 4);
         let names: Vec<String> = ns.iter().map(|n| note_name(n.midi)).collect();
         assert_eq!(names, ["C4", "E4", "G4"], "{ns:?}");
+        assert!(tuning(&tr).abs() < 4.0, "{}", tuning(&tr));
+    }
+
+    #[test]
+    fn a_melody_between_two_semitones() {
+        let rate = 22050.0;
+        // C4, E4, G4 tuned 45 cents sharp, with a vibrato of ±12 cents: each note crosses the border between two
+        // semitones of 440 Hz, and is cut there; on its own grid (the tuning, found within 4 cents) it is whole
+        let up = 2f64.powf(45.0 / 1200.0);
+        let f = |t: f64| {
+            let base = [261.63, 329.63, 392.0][((t / 0.3) as usize).min(2)] * up;
+            base * 2f64.powf(12.0 / 1200.0 * (2.0 * PI * 5.5 * t).sin())
+        };
+        let x = tone(&f, rate, 0.9);
+        let tr = pyin(&x, rate, &Pyin::new(65.0, 2000.0, 1024));
+        let cents = tuning(&tr);
+        assert!((cents - 45.0).abs() < 4.0, "{cents}");
+        let ns = notes_at(&tr, 4, 440.0 * 2f64.powf(cents / 1200.0));
+        let names: Vec<String> = ns.iter().map(|n| note_name(n.midi)).collect();
+        assert_eq!(names, ["C4", "E4", "G4"], "{ns:?}");
+        // the pitch stays in semitones of 440 Hz: the key and 45 cents, within 5
+        assert!((ns[0].pitch - 60.45).abs() < 0.05, "{ns:?}");
+        // on 440 Hz's grid the same path gives more notes, or other keys
+        let plain: Vec<String> = notes(&tr, 4).iter().map(|n| note_name(n.midi)).collect();
+        assert_ne!(plain, names, "{plain:?}");
+        // no voiced frame: no tuning; an A4 that cannot be is 440
+        let silent = pyin(&vec![0.0; 8000], rate, &Pyin::new(65.0, 2000.0, 1024));
+        assert_eq!(tuning(&silent), 0.0);
+        assert_eq!(notes_at(&tr, 4, f64::NAN), notes(&tr, 4));
     }
 }
