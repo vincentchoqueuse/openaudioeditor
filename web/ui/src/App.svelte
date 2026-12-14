@@ -107,7 +107,7 @@
 </script>
 
 <svelte:window onkeydown={onKey} onkeyup={onKeyUp} onblur={() => s.monitor === -2 && s.setMonitor(-1)} ondragover={(e) => { e.preventDefault(); s.dragging = true; }} ondragleave={(e) => { if (!e.relatedTarget) s.dragging = false; }} ondrop={drop} />
-<input type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.opus,.flac,.m4a,.aif,.aiff" multiple hidden bind:this={picker}
+<input type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.opus,.flac,.m4a,.aif,.aiff,.mp4,.m4v,.mov,.mkv,.webm,.avi" multiple hidden bind:this={picker}
        onchange={(e) => { s.openFiles(e.target.files); e.target.value = ''; }} />
 <input type="file" accept=".csv,.tsv,.txt,.dat,.npy,text/csv,text/plain" hidden bind:this={dataPicker}
        onchange={(e) => { s.openFiles(e.target.files); e.target.value = ''; }} />

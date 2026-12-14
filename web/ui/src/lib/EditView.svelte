@@ -44,8 +44,8 @@
 {:else if !f}
   <div class="dropzone">
     <Icon name="open" size={28} weight={1.2} />
-    <strong>Drop audio files here</strong>
-    <span class="muted">WAV, MP3, OGG, FLAC, M4A… nothing leaves your computer.</span>
+    <strong>Drop audio or video files here</strong>
+    <span class="muted">WAV, MP3, OGG, FLAC, M4A, a video’s sound… nothing leaves your computer.</span>
     <span class="row">
       <button class="tool primary" onclick={onopen}>Open a sound…</button>
       <button class="tool" onclick={s.toggleRecord}>Record</button>

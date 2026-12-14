@@ -5,7 +5,7 @@
 import { generate, DEFAULT_FORMULA, formulaLink } from './generator.js';
 import { untrack } from 'svelte';
 import { theme } from './theme.svelte.js';
-import { Engine } from './engine.js';
+import { Engine, isVideo } from './engine.js';
 import { remembered, remember } from './prefs.js';
 import { offline } from './offline.js';
 import { download } from './download.js';
@@ -33,7 +33,7 @@ export const RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 960
 
 // what the page adds to a sound beside what the engine says of it (its info), at first; these are what is kept with
 // the sound for the next visit (uiOf), with its view and its markers
-const FILE = { name: '', example: null, gen: null, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, from: null };
+const FILE = { name: '', example: null, gen: null, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, from: null, video: false };
 const uiOf = (f) => ({ ...Object.fromEntries(Object.keys(FILE).map((k) => [k, $state.snapshot(f[k])])), view: { ...f.view }, markers: $state.snapshot(f.markers) });
 
 class Session {
@@ -240,9 +240,11 @@ class Session {
     for (const f of files) {
       if (isData(f)) { await this.openData(f); continue; } // a table or an array: its dialog says how to read it
       await this.guard(async () => {
-        if (!/^(audio|video)\//.test(f.type) && !/\.(wav|mp3|ogg|opus|flac|m4a|aac|webm|aif+)$/i.test(f.name)) throw new Error(`${f.name}: not an audio file (data: CSV, TXT, NPY)`);
+        // a video is opened as a sound: its soundtrack, the image left (`video`: the Source tab says so)
+        const video = isVideo(f);
+        if (!video && !/^audio\//.test(f.type) && !/\.(wav|mp3|ogg|opus|flac|m4a|aac|aif+)$/i.test(f.name)) throw new Error(`${f.name}: not a sound nor a video (data: CSV, TXT, NPY)`);
         const info = await this.engine.open(f);
-        this.addFile(f.name.replace(/\.[^.]+$/, ''), info);
+        this.addFile(f.name.replace(/\.[^.]+$/, ''), info, null, null, { video });
       });
     }
   };

@@ -1,5 +1,5 @@
 <!-- SourcePanel.svelte — the Source tab of the panel on the right: where the sound comes from, all of it editable.
-     The sound: its name (typed), what it is (an audio file, a recording, a formula), its rate, channels
+     The sound: its name (typed), what it is (an audio file, the sound of a video, a recording, a formula), its rate, channels
      and length; Resample. (The crop is an effect: the first card of the Effects tab, CropCard.) A sound from a
      formula: its code (FormulaPanel), made again on Apply. -->
 <script>
@@ -19,7 +19,7 @@
   $effect(() => { if (f) to = f.rate === 48000 ? 44100 : 48000; });
 
   // where the sound comes from, in words
-  const kind = $derived(!f ? '' : f.gen != null ? 'Code' : f.data ? 'Data' : f.from ? `Resampled from ${f.from}` : /^Recording \d+$/.test(f.name) ? 'Recording' : 'Audio file');
+  const kind = $derived(!f ? '' : f.gen != null ? 'Code' : f.data ? 'Data' : f.from ? `Resampled from ${f.from}` : /^Recording \d+$/.test(f.name) ? 'Recording' : f.video ? 'Sound of a video' : 'Audio file');
   function rename(e) {
     const v = e.target.value.trim();
     if (v) f.name = v;

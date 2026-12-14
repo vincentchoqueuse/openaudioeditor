@@ -8,7 +8,7 @@ import { theme } from './theme.svelte.js';
 export function commands(s, open) {
   const f = s.file, noSel = !f?.sel, noFile = !f;
   return {
-    open: { label: 'Open files…', icon: 'open', kbd: `${MOD}O`, run: open },
+    open: { label: 'Open files… (audio, a video’s sound, data)', icon: 'open', kbd: `${MOD}O`, run: open },
     record: { label: s.recording ? 'Stop recording' : s.recordLabel, icon: 'record', kbd: 'R', run: s.toggleRecord },
     settings: { label: 'Settings (recording, times)', icon: 'settings', run: () => (s.settingsOpen = true) },
     play: { label: s.playing ? 'Stop' : f?.sel ? 'Play the selection' : 'Play', icon: 'play', kbd: 'Space', run: s.togglePlay, disabled: noFile },

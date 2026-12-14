@@ -10,6 +10,9 @@ const ANALYSES = new Set(['tile', 'modes', 'inst', 'spectrum', 'cepstrum', 'subs
 // how many analysis threads: the cores less two (the page, the engine and the sound keep theirs), 1 to 4
 const THREADS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 4) - 2));
 
+// a video, by its type, else its extension: only its sound is read
+export const isVideo = (file) => (file.type ? file.type.startsWith('video/') : /\.(mp4|m4v|mov|mkv|webm|avi|mpe?g|3gp|ogv|wmv)$/i.test(file.name));
+
 export class Engine {
   constructor() {
     this.worker = null;
@@ -19,6 +22,7 @@ export class Engine {
     this.volume = null;
     this.catalog = null;
     this.pending = new Map();
+    this.side = new Set(); // what the page itself is doing for a while (a file read and decoded)
     this.next = 1;
     this.listeners = {};
     this.gainDb = 0;
@@ -85,7 +89,14 @@ export class Engine {
   }
 
   // what the worker is doing: the requests not answered yet, { op, t0 } (one at a time is done, in order)
-  inFlight() { return [...this.pending.values()].map(({ op, t0 }) => ({ op, t0 })); }
+  inFlight() { return [...this.pending.values(), ...this.side].map(({ op, t0 }) => ({ op, t0 })); }
+  // work done on the page's side, said as the engine's own requests are (the `busy` event)
+  async during(op, fn) {
+    const t = { op, t0: performance.now() };
+    this.side.add(t);
+    this.emit('busy', this.inFlight());
+    try { return await fn(); } finally { this.side.delete(t); this.emit('busy', this.inFlight()); }
+  }
 
   // the AudioContext at `rate` (the open file's), its player and the output chain; rebuilt when the rate changes.
   // The browsers play 8 to 192 kHz: data sampled slower or faster (a 250 Hz ECG, a 1 MHz probe) is played
@@ -154,15 +165,28 @@ export class Engine {
     return a.frame + (t - a.t) * ctx.sampleRate;
   }
 
-  // a file → { pid, length, rate, channels, … }: WAV parsed in Rust (native rate), anything else decoded by the browser
+  // a file → { pid, length, rate, channels, … }: WAV parsed in Rust (native rate), anything else decoded by the browser.
+  // A video is decoded the same way: the browser reads its sound and leaves the image. What cannot be opened says
+  // why: a file past what the browser reads at once (about 2 GB), a video with no sound, a format it does not know.
   async open(file) {
-    const bytes = await file.arrayBuffer();
-    const head = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
-    const isWav = String.fromCharCode(...head.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...head.subarray(8, 12)) === 'WAVE';
-    if (isWav) {
-      try { return await this.call('openWav', [bytes], [bytes]); } catch (e) { if (!/unsupported/.test(e.message)) throw e; }
-    }
-    const buf = await (await this.context()).decodeAudioData(isWav ? await file.arrayBuffer() : bytes);
+    const video = isVideo(file);
+    const buf = await this.during(video ? 'video' : 'decode', async () => {
+      let bytes;
+      try { bytes = await file.arrayBuffer(); } catch {
+        throw new Error(file.size > 2 ** 30 ? `${file.name} is ${(file.size / 2 ** 30).toFixed(1)} GB: more than this browser reads at once` : `${file.name} could not be read`);
+      }
+      const head = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
+      const isWav = String.fromCharCode(...head.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...head.subarray(8, 12)) === 'WAVE';
+      if (isWav) {
+        try { return { info: await this.call('openWav', [bytes], [bytes]) }; } catch (e) { if (!/unsupported/.test(e.message)) throw e; }
+        bytes = await file.arrayBuffer();
+      }
+      const ctx = await this.context();
+      try { return await ctx.decodeAudioData(bytes); } catch {
+        throw new Error(video ? `${file.name}: no sound this browser can read in this video` : `${file.name}: not a sound this browser can read`);
+      }
+    });
+    if (buf.info) return buf.info;
     const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c).slice());
     return this.call('openPcm', [buf.sampleRate, chans], chans.map((c) => c.buffer));
   }

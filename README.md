@@ -13,7 +13,7 @@ WebAssembly, the interface Svelte; nothing is installed and no audio leaves your
   [tfr](tfr/README.md) library: spectrogram, reassigned spectrogram, synchrosqueezing, scalogram, the Cohen class
   (Wigner-Ville, Choi-Williams, Born-Jordan), the Hilbert-Huang spectrum, pitch and notes (pYIN); the
   instantaneous amplitude and frequency of one component (Hilbert, Teager-Kaiser).
-- **Sounds from anywhere**: audio files, tables and NumPy arrays, the microphone, or a formula in JavaScript.
+- **Sounds from anywhere**: audio files, a video's sound, tables and NumPy arrays, the microphone, or a formula in JavaScript.
 - **Where you left off**: the open sounds, with their edits, effects and markers, are kept in the browser's own
   storage and back at the next visit (nothing is uploaded; Settings turn it off).
 - **Offline**: once opened, the page works with no network and can be installed as an app.

@@ -7,7 +7,7 @@
   // what each request of the engine is, in words (those not listed: no word, the bar alone)
   const WORDS = {
     tile: 'Computing the view', modes: 'Decomposing into modes (EMD)', spectrum: 'Computing the spectrum', subspace: 'Fitting the lines (MUSIC / ESPRIT)',
-    effect: 'Applying the effect', setEffect: 'Applying the effect', removeOp: 'Updating', setCrop: 'Cropping', openWav: 'Opening the file', openPcm: 'Opening',
+    effect: 'Applying the effect', setEffect: 'Applying the effect', removeOp: 'Updating', setCrop: 'Cropping', openWav: 'Opening the file', openPcm: 'Opening', decode: 'Reading the sound', video: 'Reading the sound of the video',
     exportWav: 'Exporting', resample: 'Resampling', exportOpus: 'Exporting (Opus)', edit: 'Editing', filterDesign: 'Designing the filter',
     restore: 'Bringing back your sounds', undo: 'Undoing', redo: 'Redoing', peaks: 'Drawing', samples: 'Drawing', basePeaks: 'Drawing',
   };

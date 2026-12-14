@@ -404,6 +404,13 @@ just check      # everything that must pass before handing back:
 - **WAV**: parsed in Rust so the native sample rate and bit depth are kept.
 - **Other formats**: decoded with `decodeAudioData`. It resamples to the context's rate,
   so the project rate becomes the context rate.
+- **Videos** (MP4, MOV, WebM, MKV…: `engine.js` `isVideo`, by the type, else the extension) are opened as sounds:
+  the same `decodeAudioData` reads the soundtrack and leaves the image; the sound is marked `video` (the Source tab
+  says "Sound of a video"). No demuxer of our own: the whole file is read in memory, so a file past what the
+  browser reads at once (about 2 GB in Chromium) is refused, and said. A video with no sound, or in a format the
+  browser does not know (AVI), says so too.
+- While a file is read and decoded on the page's side, `engine.during(op, fn)` reports it with the engine's own
+  requests, so Busy shows "Reading the sound…" past 300 ms.
 - Browsers start audio only after a click. The engine is created with the page; the `AudioContext` is made
   beside it, at the rate of the sound shown (`engine.prepare`), and nothing shown waits for it: only playing,
   recording and decoding do (`ensureRate`, `context()`; one context made at a time). The first Play or Record
@@ -646,9 +653,9 @@ key, a gear — never on screen by default.
 - **Sidebar** (`SignalList`, 232 px, the whole height of the page: the brand on top, "OAEditor by
   Choc" (the short name on screen; OpenAudioEditor in the page's title, the figures and the repository), level with the top bar; at the bottom, as OASynth's, the theme, GitHub and the author's site;
   under the top bar, its height capped, on a narrow screen): where the sound comes from.
-  - **Open a sound** on top, one menu of where a sound comes from: **Audio file…** (WAV read in
+  - **Open a sound** on top, one menu of where a sound comes from: **Audio or video file…** (WAV read in
     Rust at their own rate, 8 to 32-bit and float; FLAC, MP3, OGG, M4A, a video's soundtrack
-    decoded by the browser; ⌘O; drop works anywhere), **Data file…** (CSV, TSV, TXT, NumPy
+    decoded by the browser — see Import; ⌘O; drop works anywhere), **Data file…** (CSV, TSV, TXT, NumPy
     `.npy`; see Data), **Code…** (see Sounds from code; such a sound is marked with the code icon
     in the list), **Record** (R: the microphone, or the system's sound, as Settings say). Audio and data have their own file filter. The
     menu, each entry with its icon and a line, is wider than the sidebar (outside its scroll).
@@ -712,7 +719,7 @@ key, a gear — never on screen by default.
   as Figma's: the label dragged sideways scrubs the value (Shift: finer), a click on the value
   types it, a double-click on the label resets it. Styles: the `.insp` block of `app.css`.
   - **Source** (`SourcePanel`): the sound — its name (typed: renamed everywhere), what it is
-    (audio file, recording, formula, resampled from another), rate, channels, length;
+    (audio file, sound of a video, recording, formula, resampled from another), rate, channels, length;
     **Resample**: a new sound at the rate chosen (8 to 192 kHz), this one as processed — its
     effects rendered in it, its markers along (those past the new Nyquist left) —, the original
     untouched (windowed sinc, Blackman, 32 zero crossings, cut-off lowered when going down;
