@@ -6,7 +6,7 @@
 use crate::dsp::biquad::{run_all, Biquad, Kind};
 use crate::dsp::denoise::Denoise;
 use crate::dsp::dynamics::{self, Compressor};
-use crate::dsp::{design, fade, gain, loudness, normalize, stereo};
+use crate::dsp::{design, fade, gain, loudness, normalize, silence, stereo};
 use crate::json::Json;
 use tfr::emd::{Emd, Stop};
 
@@ -501,6 +501,18 @@ pub const EFFECTS: &[Effect] = &[
         params: &[],
     },
     Effect {
+        id: "silences",
+        name: "Remove silences",
+        icon: "silences",
+        key: "",
+        help: "Shortens every pause: where the sound stays under the threshold for long enough, only the pause asked for is left. The sound gets shorter; around the pauses it is given back as it was.",
+        params: &[
+            slider("threshold", "Threshold", -80.0, -10.0, -40.0, 0.5, "dBFS", "Under this level on every channel, it is a silence. Set it just over the room's noise."),
+            log_slider("min", "Longer than", 0.05, 10.0, 0.5, 0.01, "s", "Only the silences at least this long are shortened: 0.5 s leaves the breaths between words."),
+            slider("leave", "Shorten to", 0.0, 2.0, 0.2, 0.01, "s", "The pause left in place of each silence, 10 ms at least: its two sides are joined by a 5 ms crossfade."),
+        ],
+    },
+    Effect {
         id: "spectral",
         name: "Spectral edit",
         icon: "lasso",
@@ -754,6 +766,9 @@ pub fn apply_with(index: usize, chans: &mut [Vec<f32>], p: &[f32], rate: u32, ct
         "invert" => chans.iter_mut().flatten().for_each(|v| *v = -*v),
         "reverse" => chans.iter_mut().for_each(|c| c.reverse()),
         "silence" => chans.iter_mut().flatten().for_each(|v| *v = 0.0),
+        "silences" => {
+            silence::remove(chans, rate, p[0], p[1], p[2]);
+        }
         _ => {}
     }
 }

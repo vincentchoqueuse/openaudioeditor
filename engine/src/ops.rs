@@ -68,8 +68,10 @@ impl Op {
         }
     }
 
-    /// The operation in the recipe: `{"op": …, "start", "end", …}` in frames at the project's rate.
-    pub fn json(&self, j: &mut Json) {
+    /// The operation in the recipe: `{"op": …, "start", "end", …}` in frames at the project's rate. `state` (the
+    /// project's info, not its recipe): an effect that changed the length of its range says the length it gave
+    /// (`"out"`).
+    pub fn json(&self, j: &mut Json, state: bool) {
         let len = |segs: &[Segment]| segs.iter().map(|s| s.len).sum::<usize>() as f64;
         j.obj_open();
         match &self.kind {
@@ -98,7 +100,7 @@ impl Op {
                     params,
                     on,
                     whole,
-                    ..
+                    cache,
                 } = kind
                 {
                     let e = &EFFECTS[*index];
@@ -113,6 +115,11 @@ impl Op {
                     }
                     if *whole {
                         j.key("whole").bool(true);
+                    }
+                    if let (true, true, Some(r)) = (state, *on, cache) {
+                        if r.len != r.input.iter().map(|s| s.len).sum::<usize>() {
+                            j.key("out").num(r.len as f64);
+                        }
                     }
                 }
             }

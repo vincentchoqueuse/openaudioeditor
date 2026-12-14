@@ -831,7 +831,7 @@ impl Engine {
         j.arr_close();
         j.key("ops").arr_open();
         for op in &p.state.ops {
-            op.json(&mut j);
+            op.json(&mut j, true);
         }
         j.arr_close();
         j.key("clipboard").num(
@@ -854,7 +854,7 @@ impl Engine {
         j.key("channels").num(p.nch as f64);
         j.key("ops").arr_open();
         for op in &p.state.ops {
-            op.json(&mut j);
+            op.json(&mut j, false);
         }
         j.arr_close();
         j.obj_close();
@@ -1111,6 +1111,46 @@ mod tests {
             "the invert at its recorded position, on the uncut audio"
         );
         assert_eq!(x[0][150], orig[0][150]);
+    }
+
+    #[test]
+    fn an_effect_can_shorten_its_range() {
+        // a second of ramp, two of silence, a second of ramp, at 8 kHz
+        let mut e = Engine::new();
+        let mut x: Vec<f32> = (0..8000).map(|i| 0.2 + (i % 100) as f32 / 200.0).collect();
+        x.extend(vec![0.0; 16000]);
+        x.extend((0..8000).map(|i| 0.2 + (i % 100) as f32 / 200.0));
+        let src = e.add_source(8000, vec![x.clone()]).unwrap();
+        let pid = e.new_project(8000, 1).unwrap();
+        e.load(pid, src).unwrap();
+        // the pause cut down to 0.2 s: the sound is 2.2 s, both sides as they were
+        e.effect(pid, 0, 32000, "silences", &[-40.0, 0.5, 0.2])
+            .unwrap();
+        assert_eq!(e.len(pid), 17600);
+        let y = e.render(pid, 0, 17600).unwrap();
+        assert_eq!(y[0][..8000], x[..8000]);
+        assert_eq!(y[0][9600..], x[24000..]);
+        assert!(e
+            .info(pid)
+            .unwrap()
+            .contains("\"whole\":true,\"out\":17600"));
+        assert!(!e.recipe(pid).unwrap().contains("\"out\""));
+        // changed after the fact, it is done again on the whole sound as it was before it
+        e.set_effect(pid, 0, 0, 32000, true, &[-40.0, 0.5, 1.0], true)
+            .unwrap();
+        assert_eq!(e.len(pid), 24000);
+        e.set_effect(pid, 0, 0, 32000, false, &[-40.0, 0.5, 1.0], true)
+            .unwrap();
+        assert_eq!(e.len(pid), 32000);
+        assert!(!e.info(pid).unwrap().contains("\"out\""));
+        // an effect after it acts on the shortened sound; one step of undo each
+        e.set_effect(pid, 0, 0, 32000, true, &[-40.0, 0.5, 0.2], true)
+            .unwrap();
+        e.effect(pid, 0, 17600, "gain", &[-6.0]).unwrap();
+        assert_eq!(e.len(pid), 17600);
+        e.undo(pid).unwrap();
+        e.undo(pid).unwrap();
+        assert_eq!(e.len(pid), 32000);
     }
 
     #[test]

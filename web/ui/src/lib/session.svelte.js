@@ -988,6 +988,8 @@ class Session {
     if (!e) return;
     if ('a' in patch) op.start = patch.a;
     if ('b' in patch) op.end = patch.b;
+    // the whole sound where the effect is done, whatever its length there (an effect before it may shorten it)
+    if (patch.whole) { op.start = 0; op.end = 2 ** 31 - 1; }
     if ('on' in patch) op.on = patch.on;
     if (patch.param) op.params = { ...op.params, [patch.param]: patch.value };
     if (patch.params) op.params = { ...op.params, ...patch.params };

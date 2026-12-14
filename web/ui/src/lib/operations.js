@@ -34,6 +34,11 @@ export const paramText = fmtParam;
 export function summary(op, d, rate, unit, short = false) {
   if (op.op === 'effect') {
     if (op.on === false) return 'off';
+    // an effect that changed the length of its range (Remove silences) says by how much
+    if (op.out != null) {
+      const diff = `${fmtTime(Math.abs(op.end - op.start - op.out), rate, unit)} ${op.out < op.end - op.start ? 'removed' : 'added'}`;
+      return short ? diff : `${diff} · ${summary({ ...op, out: null }, d, rate, unit)}`;
+    }
     const all = d.effect?.params ?? [];
     const values = Object.fromEntries(all.map((p) => [p.id, op.params?.[p.id] ?? p.default]));
     const ps = all.filter((p) => shown(p, values)); // those that matter with the others' values

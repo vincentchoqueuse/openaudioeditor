@@ -67,7 +67,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── peaks.rs            # min/max peak pyramid for waveform display
 │       ├── effects.rs          # THE CATALOG: every processing, its parameters, `apply`
 │       ├── json.rs             # minimal JSON writer (catalog, info, recipe)
-│       ├── dsp/                # gain.rs, fade.rs, normalize.rs, resample.rs
+│       ├── dsp/                # gain.rs, fade.rs, normalize.rs, resample.rs, silence.rs (the silences found and shortened)…
 │       │   └── design/         # filter design (IIR, FIR, minimum orders, SOS, zero-phase): Filter effect
 │       ├── decode/wav.rs       # native WAV import (PCM 8/16/24/32, float 32/64, extensible)
 │       └── encode/             # wav.rs (TPDF dither), ogg.rs (Ogg Opus muxer, RFC 7845)
@@ -273,6 +273,9 @@ just check      # everything that must pass before handing back:
   each with what it needs to be done again (pasted segments, an effect's parameters, range,
   on / off). The timeline is the base with the operations done in order.
 - **Effects** render their input range into a **new source** and point the segments to it.
+  The output may be shorter or longer than the input (Remove silences): the timeline's length follows, the
+  project's info says what the effect gave (`"out"`, not in the recipe), and the stack's row how much was removed.
+  A range "on the whole sound" is asked as such (`changeEffect({ whole: true })`), never by the current length.
   Each remembers its input segments, parameters and output: done again on the same input
   with the same parameters, it reuses the output instead of rendering.
 - **Changing an operation after the fact** (`w_set_effect`: range, on / off, parameters;
@@ -343,7 +346,7 @@ just check      # everything that must pass before handing back:
   truth for every processing. Each effect has `id`, `name`, `icon`, `key`, `help` and its
   `params` (`id`, `name`, `min`, `max`, `default`, `step`, `unit`, `labels`, `log` (a
   logarithmic slider: frequencies, times, ratios), `help`).
-  - Today (22): gain, fade in / out, normalize (peak), **denoise** (spectral: STFT √Hann 43 ms, 75 % overlap; noise per bin from the quietest tenth of
+  - Today (24): gain, fade in / out, normalize (peak), **denoise** (spectral: STFT √Hann 43 ms, 75 % overlap; noise per bin from the quietest tenth of
     the range, by minimum statistics over ±0.75 s, or — the classic way — from a noise sample: parts marked
     with **Learn noise** (selection bar, or the card's button) as range markers (see Markers), up to 4, kept in seconds in hidden parameters
     s1/e1 … s4/e4 (`Param.hidden`: set by a tool, never a control), their audio read from the sound before the
@@ -358,7 +361,12 @@ just check      # everything that must pass before handing back:
     knee, attack / release, makeup), **limiter** (look-ahead, never past its ceiling), **stereo**
     (keep both, left or right on both, swap, mono, side on both; then the width, mid / side, and
     the balance; a mono sound left as it is), **filter** (designed from a template, below),
-    **empirical modes**, remove DC, invert, reverse, silence. Effects get the project's sample rate.
+    **empirical modes**, remove DC, invert, reverse, silence, **remove silences** (`dsp/silence.rs`: a silence is a
+    stretch where no channel reaches the threshold, −40 dBFS at first, for 0.5 s or more; each is cut down to the
+    pause asked for, 0.2 s at first and 10 ms at least, half from each side, joined by a 5 ms crossfade taken inside
+    the silence, so the sound around it comes back to the sample; one at the very start or end keeps the side that
+    touches the sound. Live as any effect: its switch gives the sound back whole, undo is one step).
+    Effects get the project's sample rate.
   - **Filter** (`dsp/design/`, as MATLAB's filterDesigner): a response (low, high, band-pass,
     band-stop), passband edges, a transition, ripple and attenuation; Butterworth, Chebyshev I / II,
     elliptic, Bessel (−3 dB at the edge), or a linear-phase FIR (Kaiser window, least squares,
@@ -595,9 +603,9 @@ A view with its own `Tabs`. All tabs share the time axis and the selection.
   - Settings: log-spaced scales, number of voices per octave and the wavelet's central
     frequency (time/frequency trade-off).
   - Display: magnitude, with the cone of influence shaded.
-- **Silence removal**: energy-based VAD in Rust with threshold, minimum length and
-  padding. Detected silences are listed in a table and drawn on the waveform; the user
-  confirms before they are removed, as a single undoable step.
+- **Silence removal**: done as the **Remove silences** effect (threshold, minimum length, the pause left):
+  compared with its power switch, changed after the fact, a single undoable step. Not done: the silences listed
+  and drawn on the waveform before they go.
 - **Fundamental frequency (F0)**: YIN/pYIN in Rust. A pitch curve (Hz + note name) is
   drawn over the waveform, with voiced/unvoiced regions.
 
@@ -1077,7 +1085,7 @@ key, a gear — never on screen by default.
 - [ ] CQT, other Cohen kernels, zeros
 - [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
 - [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr
-- [ ] Silence removal (VAD), F0 detection (YIN / pYIN)
+- [x] Silence removal (the Remove silences effect), F0 detection (pYIN)
 - [ ] Spectral editing (select a time-frequency box, attenuate)
 - [ ] libopus fallback, OPFS paging for very long files, touch gestures
 

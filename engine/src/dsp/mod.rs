@@ -9,6 +9,7 @@ pub mod gain;
 pub mod loudness;
 pub mod normalize;
 pub mod resample;
+pub mod silence;
 pub mod spectral;
 pub mod stereo;
 

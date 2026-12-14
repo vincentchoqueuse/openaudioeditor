@@ -90,7 +90,7 @@
                   <span class="fld bare">{#key c.op.start}<input class="ff mono" value={t(c.op.start)} onchange={(e) => bound(c.k, c.op, 'a', e)} onkeydown={enter} aria-label="Start" title="Start" />{/key}</span>
                   <span class="fld bare">{#key c.op.end}<input class="ff mono" value={t(c.op.end)} onchange={(e) => bound(c.k, c.op, 'b', e)} onkeydown={enter} aria-label="End" title="End" />{/key}</span>
                   <button class="ibtn" disabled={!f.sel} onclick={() => s.changeEffect(c.k, { a: f.sel.a, b: f.sel.b })} title="The range selected on the view" aria-label="Range: the selection"><Icon name="selrange" size={14} /></button>
-                  <button class="ibtn" onclick={() => s.changeEffect(c.k, { a: 0, b: f.length })} title="The whole sound" aria-label="Range: the whole sound"><Icon name="wholefile" size={14} /></button>
+                  <button class="ibtn" onclick={() => s.changeEffect(c.k, { whole: true })} title="The whole sound" aria-label="Range: the whole sound"><Icon name="wholefile" size={14} /></button>
                 </span>
               </div>
               <div class="ptable">

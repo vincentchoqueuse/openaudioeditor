@@ -255,4 +255,21 @@ ed.gc();
   ed.undo(pid); ed.undo(pid);
 }
 
+// Remove silences: the one effect that shortens its range — the length follows, the project's info says what the
+// effect gave (`out`), the recipe does not; switched off, the sound is whole again
+{
+  const r = 8000, x = new Float32Array(4 * r);
+  for (let i = 0; i < r; i++) x[i] = x[3 * r + i] = 0.5 * Math.sin(i * 0.37 + 0.6);
+  const sp = ed.projectNew(r, 1);
+  ed.load(sp, ed.sourcePcm(r, [x]));
+  ed.effect(sp, 0, 4 * r, 'silences', [-40, 0.5, 0.2]);
+  assert.equal(ed.len(sp), 2 * r + 0.2 * r);
+  assert.equal(ed.info(sp).ops[0].out, 2 * r + 0.2 * r);
+  assert.equal(ed.recipe(sp).ops[0].out, undefined);
+  assert.deepEqual(Array.from(ed.render(sp, 0, r, 1)), Array.from(x.subarray(0, r)));
+  ed.setEffect(sp, 0, 0, 4 * r, false, [-40, 0.5, 0.2], true);
+  assert.equal(ed.len(sp), 4 * r);
+  ed.projectClose(sp);
+}
+
 console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);
