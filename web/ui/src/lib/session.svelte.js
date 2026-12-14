@@ -14,8 +14,8 @@ import { figure } from './figure.js';
 import { planCode, effectValues } from './codeplan.js';
 import { isData, parseData, channelsOf } from './dataimport.js';
 import { dbRef } from './units.js';
-import { newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
-import { fmtTime, fmtRate } from './timefmt.js';
+import { COLORS, newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
+import { fmtTime, fmtRate, fmtBpm } from './timefmt.js';
 import { summary } from './operations.js';
 
 const MIN_SPAN = 32; // frames across the whole width at the deepest zoom
@@ -33,7 +33,7 @@ export const RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 960
 
 // what the page adds to a sound beside what the engine says of it (its info), at first; these are what is kept with
 // the sound for the next visit (uiOf), with its view and its markers
-const FILE = { name: '', example: null, gen: null, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, from: null, video: false };
+const FILE = { name: '', example: null, gen: null, sel: null, cursor: 0, amp: 1, band: null, unit: '', scale: 1, data: false, from: null, video: false, grid: null };
 const uiOf = (f) => ({ ...Object.fromEntries(Object.keys(FILE).map((k) => [k, $state.snapshot(f[k])])), view: { ...f.view }, markers: $state.snapshot(f.markers) });
 
 class Session {
@@ -364,6 +364,37 @@ class Session {
     return true;
   };
   // the cursor (a time) or the selection (an interval) there, in view
+  // ---- tempo and beats (tfr::beat, through the engine worker) ----
+  // The sound's grid, f.grid = { bpm, beats: [seconds…] }: found on a command, over the selection else the whole
+  // sound as processed; drawn as faint lines on the time views, stops of Alt + ← →, kept with the sound. As a
+  // marker's, its times stay where they are when the sound is edited: detected again then.
+  detectBeats = async () => {
+    const f = this.file;
+    if (!f?.length) return;
+    const [a, b] = f.sel ? [f.sel.a, f.sel.b] : [0, f.length];
+    await this.guard(async () => {
+      const r = await this.engine.call('beats', [f.pid, a, b]);
+      f.grid = r.beats.length < 2 ? null : { bpm: r.bpm, beats: r.beats.map((x) => x / f.rate) };
+      this.version++;
+      this.say(f.grid ? `${fmtBpm(r.bpm)} · ${r.beats.length} beats` : 'No steady beat found');
+    });
+  };
+  clearBeats = () => {
+    if (!this.file?.grid) return;
+    this.file.grid = null;
+    this.version++;
+  };
+  // the beats as time markers (numbered, one colour), to move, name or export them; the grid goes
+  beatsToMarkers = () => {
+    const f = this.file;
+    if (!f?.grid) return;
+    f.markers ??= [];
+    for (const [i, t] of f.grid.beats.entries()) f.markers.push({ ...newMarker(f.markers, this.#nextMarkerId(), 'time', t, null, `${i + 1}`), color: COLORS[7] });
+    this.say(`${f.grid.beats.length} markers added`);
+    f.grid = null;
+    this.version++;
+  };
+
   goToMarker = (m) => {
     const f = this.file;
     if (!f || (m.kind !== 'time' && m.kind !== 'range')) return;
@@ -516,7 +547,7 @@ class Session {
     const from = extend ? this.#head(f) : f.sel ? (dir < 0 ? f.sel.a : f.sel.b) : f.cursor;
     if (f.sel && !extend && !jump) return this.moveTo(from);
     const step = Math.max(1, Math.round(f.view.span / 50));
-    return this.moveTo(jump ? nextStop(stopsOf(f.markers, f.rate, f.length), from, dir) : from + dir * step, extend);
+    return this.moveTo(jump ? nextStop(stopsOf(f.markers, f.rate, f.length, f.grid?.beats), from, dir) : from + dir * step, extend);
   };
   // Page Up / Down: the view one screen back or on
   page = (dir) => { const f = this.file; if (f) this.setView(f.view.start + dir * f.view.span, f.view.span); };

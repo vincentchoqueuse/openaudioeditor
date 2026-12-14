@@ -83,6 +83,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── demod.rs            # one component's amplitude and frequency: analytic signal (a band), Teager-Kaiser (DESA-1)
 │       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes
 │       ├── pitch.rs            # pYIN (librosa's, to the bit) and the notes of its F0 path
+│       ├── beat.rs             # tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming
 │       ├── linalg.rs           # symmetric eig (Householder + divide and conquer), eigvals (Hessenberg + Francis QR), roots, LU, QR
 │       ├── cost.rs             # pre-diagnosis: estimated operations of a tile
 │       ├── tile.rs, grid.rs    # any method on a screen grid (linear / log / mel)
@@ -96,6 +97,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── inst.rs             # a_inst: a stretch demodulated, per screen column (the Instantaneous view)
 │       ├── subspace.rs         # a_subspace (the Spectrum's lines), tile p packing (m + 256 × order code)
 │       ├── pitch.rs            # a_pyin: the F0 path and notes of a stretch
+│       ├── beat.rs             # a_beats: the tempo and the beats of a stretch
 │       └── spectrum.rs         # Welch-averaged magnitude spectrum
 ├── web/
 │   ├── README.md
@@ -197,7 +199,8 @@ just check      # everything that must pass before handing back:
     `w_project_state` / `w_project_restore` (a project written down, and brought back on sources given again),
     `w_source_uid` / `w_source_set_uid` / `w_source_ptr` (a source's lasting name and its audio in place; ABI 5); `a_tile`, `a_spectrum`, `a_emd`, `a_emd_work`, `a_emd_info`,
     `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4); `a_tile`
-    takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5).
+    takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5); `a_beats` (the tempo and
+    the beats of a stretch; analysis ABI 6).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -450,6 +453,18 @@ just check      # everything that must pass before handing back:
   (pYIN), the worker's own like 8: a spectrogram tile (the rep's window settings) plus `a_pyin` on the visible
   range (kept until it changes, its work estimated as frames × pitch states and declined past twice the budget),
   drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named).
+- **Tempo and beats** (`tfr::beat`, `analysis/src/beat.rs`, the Markers tab's **Tempo**, the palette's Detect the
+  tempo and the beats; Ellis, J. New Music Research 2007, with librosa's choices): the onset strength (a 128-band
+  mel spectrogram in dB, its rise from one frame to the next, the median over the bands; frames of about 46 ms
+  every 12 ms whatever the rate), the tempo (the onset strength's autocorrelation over 8 s windows, averaged,
+  weighted by a log-normal prior around 120 BPM: of a period and its multiples, the nearest to the prior wins, so
+  clicks at 180 read 90), the beats (dynamic programming, tightness 100, weak ones at both ends dropped). On the
+  selection, else the whole sound as processed (the worker's `beats`, half an hour at most). The result is the
+  sound's grid, `file.grid = { bpm, beats }` (seconds; the tempo shown is 60 over the beats' mean spacing): faint
+  lines on the time views while they are 5 px apart, stops of Alt + ← →, kept with the sound; **as markers** turns
+  them into numbered time markers (to move, name, export). As markers, they stay where they are when the sound is
+  edited. Tested on click tracks (tempo to 0.5 %, each beat within two hops of a click); **not yet compared with
+  librosa** in `tfr/validation` (the next row to add there).
 - **Next for notes**: Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
   against the Python package; a piano roll and a MIDI export.
 - **Spectral editing** (`engine/src/dsp/spectral.rs`, the **Spectral edit** effect): S, or the lasso button of a
@@ -769,7 +784,8 @@ key, a gear — never on screen by default.
     is said). Each one's colour (a palette of eight), name, start and end are edited in place, go
     to (a time: the cursor there; a range: selected), remove. Export as JSON (`{ file, rate,
     markers: [{ kind, at, to?, unit: s | Hz, name, color }] }`; also in the Export menu and the
-    palette) and import from such a file (added to the sound's). **M** adds a time marker at the
+    palette) and import from such a file (added to the sound's). Under the list, **Tempo**: the tempo found and
+    its beats, Detect, the beats as markers, remove them (see Tempo and beats). **M** adds a time marker at the
     cursor, or a range over the selection when there is one. Drawn
     on the views — a time across the waveform and the time-frequency views with a flag; a range
     as a tinted band with its edges; a band as a tinted strip across the time-frequency views and
@@ -1001,7 +1017,7 @@ key, a gear — never on screen by default.
 | `Mod+Z` / `Mod+Shift+Z` | Undo / redo                            |
 | `Mod+A`                 | Select all                             |
 | `+` / `-`               | Zoom in / out                          |
-| `←` / `→`               | The cursor a step (a fiftieth of the view); with `Alt` or `Ctrl`: to the next marker |
+| `←` / `→`               | The cursor a step (a fiftieth of the view); with `Alt` or `Ctrl`: to the next marker or beat |
 | `Shift` + `←` `→` `Home` `End` | Select from the cursor, as in a text (`session.moveTo`, `nudge`) |
 | `Home` / `End`          | Go to start / end                      |
 | `Page Up` / `Page Down` | The view one screen back / on          |
@@ -1086,6 +1102,7 @@ key, a gear — never on screen by default.
 - [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
 - [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr
 - [x] Silence removal (the Remove silences effect), F0 detection (pYIN)
+- [x] Tempo and beats (onset strength, autocorrelation, dynamic programming); to compare with librosa
 - [ ] Spectral editing (select a time-frequency box, attenuate)
 - [ ] libopus fallback, OPFS paging for very long files, touch gestures
 

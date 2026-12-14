@@ -272,4 +272,16 @@ ed.gc();
   ed.projectClose(sp);
 }
 
+// a_beats: a click every half second is 120 beats per minute, each beat on a click (within two hops)
+{
+  const r = 44100, x = new Float32Array(12 * r);
+  for (let k = 0; k < 23; k++) for (let i = 0; i < 64; i++) x[r / 4 + k * (r / 2) + i] = (i % 2 ? -0.7 : 0.7) * (1 - i / 64);
+  const b = an.beats(x, r, { frame: 2048, hop: 512 });
+  assert.ok(b.beats.length >= 20 && b.beats.length <= 23, `${b.beats.length} beats`);
+  assert.ok(Math.abs(b.bpm / 120 - 1) < 0.005, `${b.bpm} BPM`);
+  for (const at of b.beats) { const d = (at - r / 4) % (r / 2); assert.ok(Math.min(d, r / 2 - d) <= 1024, `a beat at ${at}`); }
+  assert.deepEqual(an.beats(new Float32Array(r), r), { tempo: 0, bpm: 0, beats: new Uint32Array(0) });
+  assert.throws(() => an.beats(x, r, { frame: 2000 }), /power of two/);
+}
+
 console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);

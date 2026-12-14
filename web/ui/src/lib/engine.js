@@ -6,7 +6,7 @@
 // one, analysis.wasm is compiled once and a few workers are started, each joined to the engine worker by a port.
 
 // the requests that need analysis.wasm
-const ANALYSES = new Set(['tile', 'modes', 'inst', 'spectrum', 'cepstrum', 'subspace']);
+const ANALYSES = new Set(['tile', 'modes', 'inst', 'spectrum', 'cepstrum', 'subspace', 'beats']);
 // how many analysis threads: the cores less two (the page, the engine and the sound keep theirs), 1 to 4
 const THREADS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 4) - 2));
 

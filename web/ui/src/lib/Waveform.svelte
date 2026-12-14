@@ -107,7 +107,7 @@
     const d = data, file = f, sel = file?.sel, cursor = file?.cursor, ph = s.playhead, playing = s.playing, ver = s.version;
     const _t = opts?.scale, _m = mode, _r = RULER, _l = lassoPts.length, _sh = s.shape, _ops = f?.ops, _y = [f?.amp, f?.band],
       _mk = f?.markers?.map((m) => `${m.kind}${m.at}${m.to}${m.name}${m.color}`).join() + s.markerFocus, _cb = [opts?.cmap, opts?.floorDb, opts?.topDb, w],
-      _cr = [margins, f?.crop];
+      _cr = [margins, f?.crop, f?.grid];
     void _cr; void ver; void _t; void _m; void _l; void _sh; void _ops; void _y; void _mk; void _cb;
     draw(d, file, sel, cursor, ph, playing);
   });
@@ -373,6 +373,18 @@
           if (x1 - x0 > 34 * dpr) g.fillText('noise', x0 + 4 * dpr, top + 4 * dpr);
         }
       }
+    }
+
+    // the beats found (session.detectBeats): faint lines, while they are far enough apart to be told
+    const grid = file.grid;
+    if (mode !== 'modes' && grid?.beats?.length > 1 && xOf((60 / grid.bpm) * file.rate) - xOf(0) >= 5 * dpr) {
+      g.fillStyle = col('--text');
+      g.globalAlpha = 0.3;
+      for (const t of grid.beats) {
+        const x = Math.round(xOf(t * file.rate));
+        if (x >= 0 && x <= W) g.fillRect(x, top, dpr, area);
+      }
+      g.globalAlpha = 1;
     }
 
     // the markers: a time across the view (its name in a flag at the top), an interval as a tinted band (named at the

@@ -32,8 +32,8 @@ export function newMarker(markers, id, kind, at, to = null, name = null) {
 
 // where the cursor stops when it jumps along the sound (frames, in order, once each): its start, its end, every
 // time marker and both ends of every interval
-export function stopsOf(markers, rate, length) {
-  const at = [0, length];
+export function stopsOf(markers, rate, length, beats = null) {
+  const at = [0, length, ...(beats ?? []).map((t) => Math.round(t * rate))];
   for (const m of markers ?? []) {
     if (!isTime(m.kind)) continue;
     at.push(Math.round(m.at * rate));

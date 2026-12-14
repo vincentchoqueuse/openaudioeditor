@@ -4,6 +4,7 @@
 // it; the worker copies in the audio windows cut by editor.wasm's w_columns and reads back levels. Negative return
 // = error.
 
+pub mod beat;
 pub mod inst;
 pub mod modes;
 pub mod pitch;
@@ -26,7 +27,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 5;
+pub const ABI: u32 = 6;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);

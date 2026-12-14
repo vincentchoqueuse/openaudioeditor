@@ -15,6 +15,8 @@ export const fmtSeconds = (frames, rate) => fmtTime(Math.round(frames / rate) * 
 // a sample rate: 44.1 kHz (short: 44.1k); below 1 kHz in Hz (250 Hz), above 1 MHz in MHz
 export const fmtRate = (rate, short = false) =>
   rate < 1000 ? `${+rate.toPrecision(4)}${short ? '' : ' '}Hz` : rate >= 1e6 ? `${+(rate / 1e6).toPrecision(4)}${short ? 'M' : ' MHz'}` : `${+(rate / 1000).toFixed(2)}${short ? 'k' : ' kHz'}`;
+// a tempo, in beats per minute
+export const fmtBpm = (bpm) => `${bpm.toFixed(1)} BPM`;
 export const fmtChannels = (n) => (n === 1 ? 'mono' : n === 2 ? 'stereo' : `${n} ch`);
 // what a sound is: 44.1 kHz · stereo
 export const fmtFormat = (rate, channels, short = false) => `${fmtRate(rate, short)} · ${fmtChannels(channels)}`;

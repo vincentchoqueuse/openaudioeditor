@@ -13,6 +13,7 @@
 //! | [`emd`]     | empirical mode decomposition (EMD, EEMD, CEEMDAN) and the Hilbert spectrum of its modes     |
 //! | [`demod`]   | instantaneous amplitude and frequency of one component: analytic signal, Teager-Kaiser (DESA-1) |
 //! | [`pitch`]   | F0 by pYIN (probabilistic YIN, Viterbi-smoothed) and the notes it holds                       |
+//! | [`beat`]    | tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming      |
 //! | [`subspace`]| high-resolution lines: MUSIC pseudospectrum, root-MUSIC, ESPRIT, the order by MDL / AIC   |
 //! | [`tile`]    | any of them on a screen-sized [`grid`], for viewers; [`cost`] predicts the work beforehand  |
 //! | [`linalg`]  | small dense linear algebra: symmetric and general eigenvalues, polynomial roots, LU, least squares |
@@ -32,6 +33,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod beat;
 pub mod complex;
 pub mod cost;
 pub mod cwt;

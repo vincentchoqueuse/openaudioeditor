@@ -13,6 +13,7 @@ the browser (WebAssembly, about 20 KB gzipped with the viewer's ABI) and, later,
 | `wvd`       | pseudo and smoothed pseudo Wigner-Ville distributions (analytic signal, lag and time windows)  |
 | `emd`       | empirical mode decomposition (EMD, EEMD, CEEMDAN), analytic signal, Hilbert-Huang spectrum      |
 | `pitch`     | F0 by pYIN (librosa's, to the bit) and the notes it holds                                         |
+| `beat`      | tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming          |
 | `subspace`  | high-resolution lines: MUSIC pseudospectrum, root-MUSIC, TLS-ESPRIT, the order by MDL / AIC     |
 | `linalg`    | small dense linear algebra: symmetric eigen-decomposition, eigenvalues, polynomial roots, LU, QR |
 | `cost`      | the pre-diagnosis: estimated operations of a tile, before computing it                         |
@@ -98,6 +99,15 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   (35.92 octaves/s), 1 % voicing switches, Viterbi with transitions under 1e-4 pruned. Same F0 path, voicing and
   probabilities as librosa (1e-15), twice as fast. `notes`: voiced runs cut where the rounded semitone changes for
   at least n frames (vibrato and scoops stay in the note), named from their median pitch.
+- **Tempo and beats** (`beat`; Ellis, J. New Music Research 36, 2007), with librosa's `beat_track` choices (ISC):
+  `onset_strength` (a Slaney mel bank of 128 bands over a periodic-Hann STFT, frames centred on t·hop; power in dB
+  floored 80 dB under the peak; the rise from the frame before, half-wave rectified, its median over the bands;
+  shifted by 1 + frame / (2 hop) frames so that it peaks where a sound starts), `tempo` (each 8 s window's
+  autocorrelation, normalized, averaged; ln(1 + 10⁶·) plus a log-normal prior at 120 BPM, one octave wide, under
+  320 BPM), `beats` (the onsets of unit deviation, smoothed by a Gaussian a 32nd of the period wide; the score
+  C(t) = O(t) + max_τ {C(τ) − 100 (ln((t − τ) / period))²} over τ from half a period to two periods back; read back
+  from the last maximum reaching half the median of the maxima; weak beats at both ends dropped). Tested on click
+  tracks of known tempo; not yet in `validation/` against librosa.
 - **Linear algebra** (`linalg`): symmetric matrices by Householder tridiagonalization (upper triangle, reflectors
   applied to the eigenvectors at the end, four rows at a time), then divide and conquer on the tridiagonal: Cuppen's
   split into halves down to 24 × 24 blocks solved by implicit QL, rank-one merges with LAPACK's deflation rules

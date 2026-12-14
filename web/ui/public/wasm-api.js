@@ -29,7 +29,7 @@ function guarded(exports, panic) {
 
 // the versions of the exports this file speaks (editor and analysis crates' ABI); a .wasm built from older sources
 // is refused with what to do, rather than called with arguments it reads wrong
-const W_ABI = 5, A_ABI = 5;
+const W_ABI = 5, A_ABI = 6;
 function checkAbi(exports, name, want, crate) {
   const have = exports[name]?.() ?? 0;
   if (have !== want) throw new Error(`${crate}.wasm is ${have < want ? 'older' : 'newer'} than the page (ABI ${have}, page ${want}): run \`just wasm\` and reload`);
@@ -358,6 +358,22 @@ export class Analysis {
 
   // the F0 path by pYIN (frames centred on t·hop) and its notes: { f0: Float32Array (NaN unvoiced), vp: Float32Array
   //   (voiced probability), notes: [{ start, end, midi, pitch }] (frames; pitch in fractional MIDI) }
+  // the tempo and the beats of a mono signal (a_beats): { tempo, bpm (beats per minute: the one the beats were sought
+  // at, the one of the beats found; 0: none), beats: Uint32Array of samples }. The frame is a power of two.
+  beats(x, rate, { frame = 2048, hop = frame / 4, startBpm = 120 } = {}) {
+    const inBytes = Math.max(4, x.byteLength), cap = 1 + Math.floor(x.length / hop);
+    const ip = this.a.a_alloc(inBytes), bp = this.a.a_alloc(cap * 4), op = this.a.a_alloc(16);
+    try {
+      new Float32Array(this.mem, ip, x.length).set(x);
+      const n = this.a.a_beats(ip, x.length, rate, frame, hop, startBpm, bp, cap, op);
+      if (n < 0) throw new Error('beats: the frame must be a power of two, the hop and the rate positive');
+      const [tempo, bpm] = new Float64Array(this.mem, op, 2);
+      return { tempo, bpm, beats: new Uint32Array(this.mem, bp, n).slice() };
+    } finally {
+      this.a.a_free(ip, inBytes); this.a.a_free(bp, cap * 4); this.a.a_free(op, 16);
+    }
+  }
+
   pyin(x, rate, { fmin = 65.41, fmax = 2093, frame = 2048, hop = frame / 4, minNote = 5, cap = 4096 } = {}) {
     const inBytes = Math.max(4, x.byteLength), frames = 1 + Math.floor((x.length + 2 * Math.floor(frame / 2) - frame) / hop);
     const ip = this.a.a_alloc(inBytes), fp = this.a.a_alloc(frames * 4), vp = this.a.a_alloc(frames * 4), np = this.a.a_alloc(cap * 16), kp = this.a.a_alloc(4);

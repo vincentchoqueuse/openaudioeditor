@@ -323,6 +323,22 @@ async function pitchOf(pid, a, b, o, budgetMs) {
   return value;
 }
 
+// ---- tempo and beats (asked once, on a command: no budget, but no more than half an hour) ----
+const LONGEST = 1800; // seconds
+function stretch(pid, a, b, what) {
+  const { rate } = projects.get(pid);
+  if (b - a > LONGEST * rate) throw new Error(`${what}: half an hour at most (select a part)`);
+  return rate;
+}
+// the tempo and the beats of [a, b) of the sound as processed (the channels' mean): frames of about 46 ms every
+// 12 ms, whatever the rate; the beats in frames of the sound
+async function beatsOf(pid, a, b) {
+  const rate = stretch(pid, a, b, 'Tempo');
+  const hop = 2 ** Math.max(4, Math.round(Math.log2(rate * 0.0116))), x = ed.signal(pid, a, b - a, -1);
+  const { value: r } = await run('beats', [x, rate, { frame: 4 * hop, hop }], [x.buffer]);
+  return { tempo: r.tempo, bpm: r.bpm, beats: Array.from(r.beats, (v) => a + v) };
+}
+
 // ---- empirical modes ----
 // The decomposition of the visible range, with a tenth more on each side (the modes' ends are less sure), is kept
 // until the range, the settings or the sound change: the lanes and the Hilbert-Huang spectrum are drawn from it.
@@ -501,6 +517,7 @@ const ops = {
     play = { pid, pos: from, from, end: Math.min(to, ed.len(pid)), rate: projects.get(pid).rate, loop };
     fill();
   },
+  beats: beatsOf,
   setLoop: (on) => { if (play) play.loop = on; },
   setMonitor: (pid, which) => { ed.setMonitor(pid, which); rewind(); return ed.info(pid); },
   stop,

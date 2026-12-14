@@ -97,5 +97,6 @@ assert.equal(nextStop(stops, 500, -1), 0);
 assert.equal(nextStop(stops, 2000, 1), 2000, 'at the end: it stays');
 assert.equal(nextStop(stops, 0, -1), 0);
 assert.deepEqual(stopsOf(null, 48000, 100), [0, 100]);
+assert.deepEqual(stopsOf([{ kind: 'time', at: 1 }], 1000, 2000, [0.5, 1, 1.5, 3]), [0, 500, 1000, 1500, 2000], 'the beats are stops too');
 
 console.log('markers ok: names, colours, words, JSON both ways, intervals, rates, fields, handles, whole moves, where the cursor stops');

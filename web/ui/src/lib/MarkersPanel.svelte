@@ -4,10 +4,11 @@
      time-frequency views; bands across the time-frequency views and the spectrum). All editable here:
      colour (a palette), name, place (times as the editor writes them, frequencies in Hz, 1.5k understood); go to
      (a time: the cursor there; a range: selected), remove. Added with their values typed (empty: the cursor, the
-     selection, around the frequency pointed), or M (the cursor; on a selection, the interval). Kept with the sound and in its JSON (Code); exported alone as JSON, imported back. -->
+     selection, around the frequency pointed), or M (the cursor; on a selection, the interval). Kept with the sound and in its JSON (Code); exported alone as JSON, imported back.
+     Under them, Tempo: the tempo and the beats found in the sound (session.detectBeats), as markers on demand. -->
 <script>
   import { session as s } from './session.svelte.js';
-  import { fmtTime } from './timefmt.js';
+  import { fmtTime, fmtBpm } from './timefmt.js';
   import { blurOnEnter as enter } from './fields.js';
   import { COLORS, isTime, isPair, valueText, readValue } from './markers.js';
   import Icon from './Icon.svelte';
@@ -100,6 +101,20 @@
       <p class="is-empty" title="Drawn on the views and the images saved. An interval can be the Denoise's noise sample and a part the Spectrum analyses">No marker</p>
     {/if}
   </section>
+  <section class="is">
+    <header class="is-head">
+      <span class="grow">Tempo</span>
+      {#if f.grid}
+        <button class="ibtn" onclick={s.beatsToMarkers} title="The beats as time markers, to move, name or export them" aria-label="Beats as markers"><Icon name="mtime" size={14} /></button>
+        <button class="ibtn" onclick={s.clearBeats} title="Remove the beats" aria-label="Remove the beats"><Icon name="close" size={11} /></button>
+      {/if}
+    </header>
+    <div class="row tempo">
+      <span class="mono grow" class:muted={!f.grid}>{f.grid ? `${fmtBpm(f.grid.bpm)} · ${f.grid.beats.length} beats` : 'Not detected'}</span>
+      <button class="addb" class:primary={!f.grid} onclick={s.detectBeats}
+        title="The tempo and the beats of {f.sel ? 'the selection' : 'the whole sound'} (onset strength, then dynamic programming): drawn on the views; Alt + ← → goes from one to the next">Detect</button>
+    </div>
+  </section>
 {:else}
   <p class="is-empty">No sound open.</p>
 {/if}
@@ -114,6 +129,10 @@
   .new .v { flex: 1 1 30%; }
   .new .n { flex: 1 1 30%; }
   .addb { height: 28px; padding: 0 14px; border-radius: 7px; font-size: 12px; }
+  .tempo { align-items: center; padding: 0 12px 4px 16px; }
+  .tempo .grow { flex: 1; min-width: 0; }
+  .tempo .muted { color: var(--muted); }
+  .addb:not(.primary) { border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .bad { margin: 0; color: var(--hot); font-size: 11px; }
   .keys { margin: 0; color: var(--muted); font-size: 11px; }
   .keys kbd { font: inherit; font-size: 10.5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; }

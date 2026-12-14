@@ -51,7 +51,7 @@
           return y === null ? null : { label: `Select ${t(Math.min(x, y))} – ${t(Math.min(Math.max(x, y), f.length))}`, hint: 'Selection', fill: null, run: () => s.selectRange(x, y) }; } },
     );
     items.push(
-      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.again, c.learn, c.lasso, c.markerT, c.source, c.process, c.view, c.markers]),
+      ...group('action', [c.play, c.loop, c.before, c.cut, c.copy, c.paste, c.delete, c.trim, c.crop, c.uncrop, c.selectAll, c.zoomSel, c.fit, c.undo, c.redo, c.again, c.learn, c.lasso, c.beats, c.markerT, c.source, c.process, c.view, c.markers]),
       ...group('file', [c.open, c.newFormula, c.editFormula, c.record, c.wav24, c.wav16, c.wav32, c.opus128, c.opus64, c.imageWave, c.imageView, c.copyWave, c.copyView, c.exportMarkers, c.recipe, c.showRecipe, c.close]),
       ...group('action', [c.code, c.settings, c.unit, c.theme, c.shortcuts]),
     );
