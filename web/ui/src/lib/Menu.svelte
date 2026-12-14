@@ -1,26 +1,36 @@
 <!-- Menu.svelte — a button that opens a menu below it: items {label, run, kbd?, disabled?, swatch? (two colours:
      a theme's), checked?, sub? (a line under the label, muted), ico? (an icon before it), title? (its tooltip)} (run closes the menu
      first), links {label, href, kbd?}, section headings {heading} and separators ('-'). Closed by a click outside,
-     Escape or a choice; the arrows move between items. It fits in the area that scrolls it (opening upward when
-     there is more room above); `fit`: as wide as its button, not wider. One look for every menu of the page. -->
+     Escape, a choice, or when what is under it scrolls or the window changes; the arrows move between items. The
+     list is a popover (the page's top layer: never clipped by a panel narrower than it), placed under its button
+     (above when there is more room there) and kept inside the window; `fit`: as wide as its button, not wider.
+     One look for every menu of the page. -->
 <script>
   import Icon from './Icon.svelte';
   let { label, icon = null, items = [], align = 'left', title = '', compact = false, fit = false } = $props(); // compact: the icon alone
-  let open = $state(false), box, maxH = $state(400), up = $state(false);
-  // the space left in the area that scrolls (and clips) the menu, below the button, or above it when that is larger
-  function room() {
-    let el = box.parentElement;
-    while (el && el !== document.body && !/(auto|scroll|hidden)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
-    const area = el && el !== document.body ? el.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-    const r = box.getBoundingClientRect(), below = area.bottom - r.bottom - 12, above = r.top - area.top - 12;
-    up = above > below && below < 320;
-    maxH = Math.max(120, up ? above : below);
+  let open = $state(false), box;
+  // where the list goes, in the window: under the button or above it, from its left edge or to its right one
+  let at = $state({ up: false, edge: 0, left: 0, right: 0, w: 0, h: 400 });
+  function place() {
+    const r = box.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = above > below && below < 320;
+    at = { up, edge: up ? innerHeight - r.top + 6 : r.bottom + 6, left: r.left, right: innerWidth - r.right, w: r.width, h: Math.max(120, up ? above : below) };
   }
+  // shown in the top layer where the browser has popovers (else where it is, fixed), and kept inside the window
+  function popup(node) {
+    try { node.showPopover?.(); } catch { /* shown where it is */ }
+    const r = node.getBoundingClientRect();
+    if (r.left < 8 || r.right > innerWidth - 8) {
+      node.style.right = 'auto';
+      node.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 8 - r.width))}px`;
+    }
+  }
+  const outside = (e) => { if (open && !box?.contains(e.target)) open = false; };
 
   function choose(it) { open = false; it.run?.(); }
   function toggle() {
     open = !open;
-    if (open) room();
+    if (open) place();
     if (open) queueMicrotask(() => box?.querySelector('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true }));
   }
   function nav(e) {
@@ -34,7 +44,7 @@
   }
 </script>
 
-<svelte:window onpointerdown={(e) => { if (open && !box?.contains(e.target)) open = false; }} />
+<svelte:window onpointerdown={outside} onscrollcapture={outside} onresize={() => (open = false)} />
 
 <div class="menuwrap" bind:this={box} onkeydown={nav} role="presentation">
   <button class="btn ghost opener" class:compact onclick={toggle} aria-haspopup="menu" aria-expanded={open} title={title || (compact ? label : '')}
@@ -42,7 +52,8 @@
     {#if icon}<Icon name={icon} size={compact ? 16 : 14} />{/if}{#if !compact}{label}<span class="caret" aria-hidden="true">▾</span>{/if}
   </button>
   {#if open}
-    <div class="menu" class:right={align === 'right'} class:up class:fit role="menu" aria-label={label} style="max-height:{maxH}px">
+    <div use:popup class="menu" class:fit popover="manual" role="menu" aria-label={label}
+         style="max-height:{at.h}px;{at.up ? 'bottom' : 'top'}:{at.edge}px;{align === 'right' && !fit ? `right:${at.right}px` : `left:${at.left}px`};{fit ? `width:${at.w}px` : ''}">
       {#each items as it}
         {#if it === '-'}<hr />
         {:else if it.heading}<div class="heading">{it.heading}</div>
@@ -59,12 +70,10 @@
   .opener { display: inline-flex; align-items: center; gap: 7px; }
   .opener.compact { padding: 6px 8px; }
   .caret { font-size: 9px; color: var(--muted); margin-left: -2px; }
-  .menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; min-width: 220px; overflow-y: auto;
-    display: grid; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, .25); }
-  .menu.right { left: auto; right: 0; }
-  .menu.fit { min-width: 0; right: 0; }
-  .menu.up { top: auto; bottom: calc(100% + 6px); }
+  .menu { position: fixed; inset: auto; z-index: 60; box-sizing: border-box; margin: 0; min-width: 220px; max-width: calc(100vw - 16px);
+    overflow-y: auto; overscroll-behavior: contain; display: grid; padding: 5px; background: var(--surface); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); font: inherit; }
+  .menu.fit { min-width: 0; }
   .menu button, .menu a { display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 10px; border: 0;
     border-radius: 6px; background: none; font-size: 12.5px; color: var(--text); text-decoration: none; white-space: nowrap; }
   .menu button:hover:not(:disabled), .menu a:hover, .menu button:focus-visible, .menu a:focus-visible { background: var(--faint); outline: none; }

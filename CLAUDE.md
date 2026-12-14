@@ -875,8 +875,9 @@ key, a gear — never on screen by default.
       offers the unused ranges ("Add an interval…"). The link is by equal times (`rangeOf`):
       moving a range (`moveMarker`) moves the Denoise's part with it, one undo step; the noise
       hatch is not drawn over a part that is a marker (the marker shows it).
-  - **View** (`AnalysisPanel`): the tabs of the middle as items in their order (up, down, − on
-    hover); unfolded, the settings (live), and that one shown in the middle. **+** adds one:
+  - **View** (`AnalysisPanel`): **Add a view** on top, large, as the Effects tab's Add effect (a menu of every
+    kind, by family); then the tabs of the middle as items in their order (up, down, − on
+    hover); unfolded, the settings (live), and that one shown in the middle. Add a view adds one:
     any time-frequency method (several at once, each with its own settings, to compare them),
     the **Intrinsic mode functions** (`Waveform mode="modes"`: one lane per mode, each scaled to
     its own peak, named with its mean frequency and share of the energy; settings in
@@ -1017,7 +1018,7 @@ key, a gear — never on screen by default.
   | `Seg`       | a mode among a few words (fade curve: linear / log / S) |
   | `Param`     | label · control · value in its unit (a `Select` past four choices) |
   | `Select`    | a choice in a list (never the browser's `<select>`: drawn by each browser its own way). A button and its list in the theme's colours, the list a popover over the page; groups, a placeholder for a list that only acts; a select's keys |
-  | `Menu`      | every menu (the top bar's, Add effect, Add a representation) |
+  | `Menu`      | every menu (the top bar's, Open a sound, Add a view). Its list is a popover over the page, kept inside the window: never clipped by a narrow panel |
   | `Icon`      | 16×16 SVG paths named in `lib/icons.js`           |
 
 - **Every action is written once** (`lib/commands.js`): the Menu, the command palette, the

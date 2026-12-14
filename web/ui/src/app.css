@@ -306,7 +306,8 @@ button.select > svg { flex: none; color: var(--muted); }
 .item-row .chev { flex: none; width: 12px; color: var(--muted); display: inline-grid; transition: transform .12s; }
 .item.open .item-row .chev { transform: rotate(90deg); }
 .item-row .ic { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--faint); color: var(--text); }
-.item-row .nm { flex: none; max-width: 60%; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the name whole while it fits in the row; what it is set to takes the room left */
+.item-row .nm { flex: 0 1 auto; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-row .sm { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-row .acts { display: flex; opacity: 0; }
 .item-row:hover .acts, .item.open .acts, .item.off .acts, .item-row .acts:focus-within { opacity: 1; }
