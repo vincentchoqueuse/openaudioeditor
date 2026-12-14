@@ -11,7 +11,7 @@
   import { theme } from './theme.svelte.js';
   import { CHANNELS } from './reps.js';
   import EmdSettings from './EmdSettings.svelte';
-  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, NOTE_FLOORS, nearestNote, isPitch, isChords } from './methods.js';
+  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, NOTE_FLOORS, A4S, a4Of, nearestNote, isPitch, isChords } from './methods.js';
   import { FAMILIES, METHODS, isCwt, isWv, isHht, reassigns, windowsFor, LENGTHS, SMOOTHINGS, BUDGETS, EMD_BUDGETS, WAVELETS, waveletOf, waveletValue, waveletName, isSpreadKernel, ms, secs } from './methods.js';
   import { EMD_BUDGET } from './reps.js';
   import { dbRef, dbRefLong, resolution, fmtDur, windowName } from './units.js';
@@ -111,6 +111,11 @@
       <Select value={sp.notesFloor ?? -20} onchange={(v) => (sp.notesFloor = v)} label="Floor of the notes"
               options={NOTE_FLOORS.map((v) => ({ value: v, label: `${v} dB` }))} />
     </div>
+    <div class="param" title="The A above middle C the notes are named from. Auto: the tuning found in the sound, within a quarter tone of 440 Hz. Set it for an instrument tuned further away (415 Hz: a semitone under)">
+      <span class="label">A4</span>
+      <Select value={sp.a4 || 0} onchange={(v) => (sp.a4 = v)} label="A4, the tuning"
+              options={A4S.map((v) => ({ value: v, label: v ? `${v} Hz` : st?.tuning === undefined || sp.a4 ? 'Auto' : `Auto · ${a4Of(st.tuning)}` }))} />
+    </div>
     <div class="param" title="Stiff: each note's partials a little sharp of harmonic, fitted string by string (a piano, a guitar). Harmonic: exact multiples (an organ, winds)">
       <span class="label">Partials</span>
       <div class="cell"><Seg wide items={[{ id: true, label: 'Stiff' }, { id: false, label: 'Harmonic' }]} value={sp.notesStiff !== false} onpick={(id) => (sp.notesStiff = id)} label="Partials" /></div>
@@ -135,6 +140,11 @@
       <span class="label">Frame</span>
       <Select value={sp.pitchFrame} onchange={(v) => (sp.pitchFrame = v)} label="pYIN frame"
               options={PITCH_FRAMES.filter((k) => k > rate / sp.pitchMin).map((k) => ({ value: k, label: `${k} · ${ms(k, rate)}` }))} />
+    </div>
+    <div class="param" title="The A above middle C the notes are named from. Auto: the tuning found in the sound, within a quarter tone of 440 Hz. Set it for an instrument tuned further away (415 Hz: a semitone under)">
+      <span class="label">A4</span>
+      <Select value={sp.a4 || 0} onchange={(v) => (sp.a4 = v)} label="A4, the tuning"
+              options={A4S.map((v) => ({ value: v, label: v ? `${v} Hz` : st?.tuning === undefined || sp.a4 ? 'Auto' : `Auto · ${a4Of(st.tuning)}` }))} />
     </div>
     <div class="param">
       <span class="label">Notes</span>

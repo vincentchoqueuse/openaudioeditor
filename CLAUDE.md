@@ -481,12 +481,22 @@ just check      # everything that must pass before handing back:
     thirty times its budget (the notes are then there at every zoom, until the sound changes), else the part in
     view and two seconds around it; declined past that ("Notes: zoom in").
   - To try it: the synthetic data's **Struck chords** (four chords of stiff strings, each ringing under the next).
+- **The grid: A4** (both note views' **A4** setting, `rep.a4`; `methods.js` `A4S`, `a4Of`): the notes are those of the
+  equal-tempered scale from an A4 that is **Auto** — found in the sound, within a quarter tone of 440 Hz, and shown
+  ("Auto · 442.1 Hz"; in the view's tooltip too) — or set (392 to 466 Hz: 415 for a baroque pitch, a semitone
+  under). Several notes at once: `multipitch::tuning` (the shift of the semitone grid that collects most of the mean
+  spectrum), then the middle of the notes as fitted. One voice: `pitch::tuning` (the mean place of the F0 path's
+  voiced frames between two semitones, around the circle of a semitone, so a vibrato reads at its centre), and
+  `pitch::notes_at` cuts the path on that grid: a voice tuned between two semitones of 440 Hz is no longer cut in
+  two notes wherever it wavers across the border. The bars are drawn on the grid; the keys (names, MIDI) are the
+  grid's, a note's `pitch` stays in semitones of 440 Hz. Past a quarter tone the sound alone cannot tell a tuning
+  from a transposition: that is what setting A4 is for.
 - **Notes as MIDI** (`lib/midi.js`, `session.exportMidi`), of the selection, else the whole sound (the worker's
   `notes`: no budget), written as a format-0 file at the tempo found (else 120: the seconds are the same).
   Export → **Notes (.mid)**: one voice, the notes pYIN finds (half an hour at most; the pitch view's settings when
   there is one). Export → **Chords (.mid)**: several notes at once (five minutes at most; the settings of the
   Notes, several at once view when there is one), each note's velocity from its level (100 for the loudest, 2 less
-  per dB).
+  per dB). The keys written are the grid's (the view's A4); the tuning itself is not written in the file.
 - **Tempo and beats** (`tfr::beat`, `analysis/src/beat.rs`, the Markers tab's **Tempo**, the palette's Detect the
   tempo and the beats; Ellis, J. New Music Research 2007, with librosa's choices): the onset strength (a 128-band
   mel spectrogram in dB, its rise from one frame to the next, the median over the bands; frames of about 46 ms

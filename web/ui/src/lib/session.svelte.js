@@ -406,8 +406,8 @@ class Session {
     if (!f?.length) return;
     const [a, b] = f.sel ? [f.sel.a, f.sel.b] : [0, f.length];
     const r = this.reps.find((x) => x.kind === 'tf' && x.method === (chords ? 15 : 12));
-    const opts = chords ? { chords: true, notesFloor: r?.notesFloor, notesStiff: r?.notesStiff, chan: r?.chan }
-      : r ? { pitchMin: r.pitchMin, pitchMax: r.pitchMax, pitchFrame: r.pitchFrame, chan: r.chan } : {};
+    const opts = chords ? { chords: true, notesFloor: r?.notesFloor, notesStiff: r?.notesStiff, a4: r?.a4, chan: r?.chan }
+      : r ? { pitchMin: r.pitchMin, pitchMax: r.pitchMax, pitchFrame: r.pitchFrame, a4: r.a4, chan: r.chan } : {};
     await this.guard(async () => {
       const notes = await this.engine.call('notes', [f.pid, a, b, opts]);
       if (!notes.length) return this.say(chords ? 'No note found' : 'No note found: one voice or one instrument at a time is read', 'error');

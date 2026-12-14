@@ -40,6 +40,10 @@ export const isPitch = (m) => m === 12;
 export const isChords = (m) => m === 15; // several notes at once
 // how far under the loudest note around it a note may start (dB)
 export const NOTE_FLOORS = [-10, -15, -20, -25, -30];
+// the A4 the notes are named from (Hz); 0: found in the sound, within a quarter tone of 440
+export const A4S = [0, 392, 415, 430, 432, 435, 438, 440, 441, 442, 443, 444, 446, 466];
+// the A4 of a grid `cents` from 440 Hz, as it reads: "440.6 Hz"
+export const a4Of = (cents) => `${(440 * 2 ** ((cents ?? 0) / 1200)).toFixed(1)} Hz`;
 
 // pYIN's range, as notes (Hz), and its frame (it must hold the lowest note's period)
 const NOTE = (name, midi) => ({ name, hz: 440 * 2 ** ((midi - 69) / 12) });

@@ -151,8 +151,10 @@
       g.textBaseline = 'middle';
       // several notes at once: each as opaque as it is loud (from 30 dB under the loudest up)
       const loud = p.f0 ? 0 : p.notes.reduce((m, n) => Math.max(m, n.level), -Infinity);
+      // the keys are those of the grid the notes were read on: its A4 is 440 Hz moved by the tuning
+      const a4 = 440 * 2 ** ((p.tuning ?? 0) / 1200);
       for (const n of p.notes) {
-        const hz = 440 * 2 ** ((n.midi - 69) / 12);
+        const hz = a4 * 2 ** ((n.midi - 69) / 12);
         const x0 = at(n.start - 0.5), x1 = at(n.end - 0.5);
         if (x1 < 0 || x0 > W) continue;
         const ya = yOf(hz * 2 ** (0.5 / 12)), yb = yOf(hz * 2 ** (-0.5 / 12));
@@ -162,7 +164,7 @@
         g.strokeStyle = `rgba(255,255,255,${0.9 * k})`;
         g.lineWidth = 1 * dpr;
         g.beginPath(); g.roundRect(x0, y, x1 - x0, hgt, 3 * dpr); g.fill(); g.stroke();
-        const name = noteName(hz).split(' ')[0];
+        const name = noteName(440 * 2 ** ((n.midi - 69) / 12)).split(' ')[0];
         if (x1 - x0 > g.measureText(name).width + 8 * dpr) {
           g.fillStyle = '#fff';
           g.fillText(name, x0 + 4 * dpr, y - 8 * dpr);

@@ -314,13 +314,13 @@ let pitchKept = null;
 async function pitchOf(pid, a, b, o, budgetMs) {
   const { rate } = projects.get(pid);
   const fmin = o.pitchMin ?? 65.41, fmax = Math.min(o.pitchMax ?? 2093, rate / 2), frame = o.pitchFrame ?? 2048, hop = frame / 4;
-  const key = JSON.stringify([pid, o.ver ?? 0, a, b, o.chan ?? -1, fmin, fmax, frame]);
+  const key = JSON.stringify([pid, o.ver ?? 0, a, b, o.chan ?? -1, fmin, fmax, frame, o.a4 || 0]);
   if (pitchKept?.key === key) return pitchKept.value;
   const frames = 1 + Math.floor((b - a) / hop), states = 2 * (Math.floor(120 * Math.log2(fmax / fmin)) + 1);
   const work = frames * states, estMs = work * pyinMsPerUnit;
   if (estMs > Math.max(budgetMs, 600) * 2) return { tooHeavy: true, estMs };
   const x = ed.signal(pid, a, b - a, o.chan ?? -1);
-  const { value: r, ms } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)) }], [x.buffer]);
+  const { value: r, ms } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)), a4: o.a4 || 0 }], [x.buffer]);
   pyinMsPerUnit = 0.5 * pyinMsPerUnit + 0.5 * (ms / work);
   const value = { ...r, a0: a, hop, ms, fmin, fmax };
   pitchKept = { key, value };
@@ -337,7 +337,7 @@ let chordsKept = null;
 // the notes of [a, b), in frames of the sound: { start, end, midi, pitch, level, stiffness }, and the tuning
 async function chords(pid, a, b, o) {
   const { rate } = projects.get(pid), x = ed.signal(pid, a, b - a, o.chan ?? -1);
-  const { value: r, ms } = await run('multipitch', [x, rate, { floorDb: o.notesFloor ?? -20, stiff: o.notesStiff !== false }], [x.buffer]);
+  const { value: r, ms } = await run('multipitch', [x, rate, { floorDb: o.notesFloor ?? -20, stiff: o.notesStiff !== false, a4: o.a4 || 0 }], [x.buffer]);
   if (b - a > rate) chordsMsPerSec = 0.5 * chordsMsPerSec + 0.5 * (ms * rate) / (b - a);
   return { notes: r.notes.map((n) => ({ ...n, start: a + n.start, end: a + n.end })), tuning: r.tuning, ms };
 }
@@ -348,7 +348,7 @@ async function chordsOf(pid, a, b, o, budgetMs) {
   if (!fits(len)) [from, to] = [Math.max(0, Math.floor(a - 2 * rate)), Math.min(len, Math.ceil(b + 2 * rate))];
   if (to <= from) return { notes: [], a0: 0, hop: 1, ms: 0 };
   if (!fits(to - from)) return { tooHeavy: true, estMs: ((to - from) / rate) * chordsMsPerSec };
-  const key = JSON.stringify([pid, o.ver ?? 0, from, to, o.chan ?? -1, o.notesFloor ?? -20, o.notesStiff !== false]);
+  const key = JSON.stringify([pid, o.ver ?? 0, from, to, o.chan ?? -1, o.notesFloor ?? -20, o.notesStiff !== false, o.a4 || 0]);
   if (chordsKept?.key === key) return chordsKept.value;
   // the notes' times are frames of the sound: a hop of one from 0, as the view reads pYIN's
   const value = { ...(await chords(pid, from, to, o)), a0: 0, hop: 1, whole: from === 0 && to === len };
@@ -381,7 +381,7 @@ async function notesOf(pid, a, b, o = {}) {
   const rate = stretch(pid, a, b, 'Notes');
   const fmin = o.pitchMin ?? 65.41, fmax = Math.min(o.pitchMax ?? 2093, rate / 2), frame = o.pitchFrame ?? 2048, hop = frame / 4;
   const x = ed.signal(pid, a, b - a, o.chan ?? -1);
-  const { value: r } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)), cap: 65536 }], [x.buffer]);
+  const { value: r } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)), a4: o.a4 || 0, cap: 65536 }], [x.buffer]);
   return r.notes.map((n) => ({ start: a + n.start * hop, end: a + n.end * hop, midi: n.midi, pitch: n.pitch }));
 }
 
