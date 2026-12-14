@@ -10,6 +10,7 @@ import { remembered, remember } from './prefs.js';
 import { offline } from './offline.js';
 import { download } from './download.js';
 import { newRep, defaultReps, defaultsOf, readReps, VIEWS_REV, repName, repSummary, spectrumScopes } from './reps.js';
+import { isRoll } from './methods.js';
 import { figure } from './figure.js';
 import { planCode, effectValues } from './codeplan.js';
 import { isData, parseData, channelsOf } from './dataimport.js';
@@ -815,11 +816,11 @@ class Session {
     const what = which === 'wave' ? `Waveform · ${span} · amplitude${f.unit ? ` in ${f.unit}` : ': 1 = full scale'}`
       : r.kind === 'spectrum' ? `Spectrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · ${dbRef(f)}${r.density ? '/Hz' : ''}`
       : r.kind === 'cepstrum' ? `Cepstrum of ${spectrumScopes(f, r).map((x) => x.name).join(', ')} · ${repSummary(r, f.rate, f.channels)} · quefrency in ms`
-        : `${repName(r)} · ${repSummary(r, f.rate, f.channels)} · ${span}${r.kind === 'tf' ? ` · ${dbRef(f)}` : ''}`;
+        : `${repName(r)} · ${repSummary(r, f.rate, f.channels)} · ${span}${r.kind === 'tf' && !isRoll(r) ? ` · ${dbRef(f)}` : ''}`;
     const blob = figure(src, {
       title: f.name, subtitle: what, plot: +src.dataset.plot || src.width,
       time: which === 'view' && r?.kind !== 'spectrum' && r?.kind !== 'cepstrum' ? { start: v.start, span: v.span, rate: f.rate } : null,
-      cbar: r?.kind === 'tf' ? { map: r.cmap, floor: r.floorDb, top: r.topDb, unit: dbRef(f) } : null,
+      cbar: r?.kind === 'tf' && !isRoll(r) ? { map: r.cmap, floor: r.floorDb, top: r.topDb, unit: dbRef(f) } : null, // a piano roll keeps its keyboard
     });
     return { blob, name: `${f.name} - ${which === 'wave' ? 'waveform' : repName(r).toLowerCase()}.png`.replace(/[^\p{L}\p{N} ._-]/gu, '') };
   }

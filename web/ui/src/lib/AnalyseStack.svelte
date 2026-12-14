@@ -13,7 +13,7 @@
   import Cepstrum from './Cepstrum.svelte';
   import Icon from './Icon.svelte';
   import { repName, repIcon, spectrumScopes } from './reps.js';
-  import { secs, isChords, a4Of } from './methods.js';
+  import { secs, isChords, isRoll, a4Of } from './methods.js';
   import { fmtTime } from './timefmt.js';
 
   const f = $derived(s.file);
@@ -99,8 +99,9 @@
     const st = s.repStatus[x.id] ?? {};
     if (st.tooHeavy) return `declined (≈ ${secs(st.fullMs)})`;
     const by = isChords(x.method) ? 'notes' : 'pYIN', tuned = st.tuning === undefined ? '' : `, A4 ${a4Of(st.tuning)}`;
-    const pitch = st.pitchHeavy ? ` · ${by} declined (≈ ${secs(st.pitchEst)}): zoom in` : st.pitchMs !== undefined ? ` · ${by} ${secs(st.pitchMs)}, ${st.notes} note${st.notes === 1 ? '' : 's'}${tuned}` : '';
-    return `${secs(st.ms)}${st.reduced ? ' · reduced' : ''}${pitch}`;
+    const pitch = st.pitchHeavy ? `${by} declined (≈ ${secs(st.pitchEst)}): zoom in` : st.pitchMs !== undefined ? `${by} ${secs(st.pitchMs)}, ${st.notes} note${st.notes === 1 ? '' : 's'}${tuned}` : '';
+    // a piano roll computes no spectrogram: the notes' cost alone
+    return [isRoll(x) ? '' : `${secs(st.ms)}${st.reduced ? ' · reduced' : ''}`, pitch].filter(Boolean).join(' · ');
   }
   // said beside the gear: only what keeps the view from being drawn in full
   function notice(x) {

@@ -16,6 +16,7 @@
   import { dbRef, dbRefLong, ampLabel } from './units.js';
   import { bounds, zoomBand, freqAt, tAt, fmtFreqTick, freqTicks } from './freqscale.js';
   import { markLine, markSpan, markTag, tagSize, GUTTER } from './draw.js';
+  import { isRoll, rollKeys, rollRange, isBlackKey } from './methods.js';
   import { hitMarker, startDrag, dragTo } from './markertools.js';
   import ContextMenu from './ContextMenu.svelte';
 
@@ -33,6 +34,11 @@
 
   const f = $derived(s.file);
   const css = () => getComputedStyle(document.documentElement);
+  // a piano roll (the notes on a row per key, no spectrogram): the keys it shows, from the notes last found, and
+  // the view's frequency axis — those keys on a log axis, where a semitone is a row; else the settings'
+  const roll = $derived(mode === 'spectro' && isRoll(opts));
+  let keys = $state.raw({ range: [48, 72], cents: 0 });
+  const ax = $derived(roll ? { ...opts, scale: 1, range: rollRange(keys.range, keys.cents) } : opts);
 
   // fetch what the view needs (latest request wins)
   $effect(() => {
@@ -49,12 +55,18 @@
         if (md === 'spectro') {
           const cols = Math.max(1, Math.round(width * frac)), rows = Math.max(1, Math.round(hgt - R));
           const b = bounds(o, file.rate, band);
-          const r = await s.engine.call('tile', [pid, Math.floor(start), Math.ceil(start + span), cols, rows, { ...o, fmin: b.fmin, fmax: b.fmax, ver: _ }, lut(shownMap(o.cmap)), o.budget ?? 350]);
+          const r = await s.engine.call('tile', [pid, Math.floor(start), Math.ceil(start + span), cols, rows, { ...o, fmin: b.fmin, fmax: b.fmax, ver: _, roll: isRoll(o) }, lut(shownMap(o.cmap)), o.budget ?? 350]);
           if (id !== req) return;
           const pt = r.pitch;
           const st = { ...r, px: undefined, lv: undefined, pitch: undefined, wanted: cols, span, rate: file.rate, ...(pt ? { pitchMs: pt.ms, notes: pt.notes?.length, pitchHeavy: pt.tooHeavy, pitchEst: pt.estMs, tuning: pt.tuning } : {}) };
           onstatus?.(st);
-          data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch } : { kind: 'tile', px: r.px, lv: r.lv, cols: r.cols, rows, start, span, nch, pitch: pt?.notes ? pt : null, floorDb: o.floorDb, topDb: o.topDb };
+          if (r.roll && pt?.notes) { // the keys shown follow what was found (kept while nothing is: a view declined)
+            const k = { range: rollKeys(pt), cents: pt.tuning ?? 0 };
+            if (k.range[0] !== keys.range[0] || k.range[1] !== keys.range[1] || k.cents !== keys.cents) keys = k;
+          }
+          data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch }
+            : r.roll ? { kind: 'roll', start, span, nch, pitch: pt?.notes ? pt : null }
+              : { kind: 'tile', px: r.px, lv: r.lv, cols: r.cols, rows, start, span, nch, pitch: pt?.notes ? pt : null, floorDb: o.floorDb, topDb: o.topDb };
         } else if (md === 'modes') {
           const r = await s.engine.call('modes', [pid, Math.floor(start), Math.ceil(start + span), devW, { ...o, ver: _ }, o.budget ?? 2500]);
           if (id !== req) return;
@@ -138,6 +150,102 @@
     void _cr; void ver; void _t; void _m; void _l; void _sh; void _ops; void _y; void _mk; void _cb;
     draw(d, file, sel, cursor, ph, playing);
   });
+
+  // A piano roll: a row per key of the grid (the black keys' rows shaded, a line under each C), the notes as bars in
+  // the accent colour — each as opaque as it is loud where several sound at once (from 30 dB under the loudest up),
+  // named in the bar when it is tall and long enough — and one voice's F0 path over them. b: the axis' range (Hz).
+  function drawRoll(g, p, top, area, W, xOf, o, b, col) {
+    const a4 = 440 * 2 ** ((p?.tuning ?? keys.cents) / 1200);
+    const yOf = (hz) => top + area * (1 - tAt(hz, 1, b.fmin, b.fmax)), yKey = (m) => yOf(a4 * 2 ** ((m - 69) / 12));
+    const mOf = (hz) => 69 + 12 * Math.log2(hz / a4), row = yKey(0) - yKey(1);
+    for (let m = Math.floor(mOf(b.fmin)); m <= Math.ceil(mOf(b.fmax)); m++) {
+      const y0 = yKey(m + 0.5), y1 = yKey(m - 0.5);
+      if (isBlackKey(m) && row >= 2 * dpr) { g.fillStyle = col.faint; g.globalAlpha = 0.35; g.fillRect(0, y0, W, y1 - y0); g.globalAlpha = 1; }
+      if (((m % 12) + 12) % 12 === 0) { g.fillStyle = col.line; g.fillRect(0, Math.round(y1), W, 1); }
+    }
+    if (!p) return;
+    const at = (i) => xOf(p.a0 + i * p.hop);
+    if (o.notes !== false || !p.f0) {
+      const loud = p.f0 ? 0 : p.notes.reduce((m, n) => Math.max(m, n.level), -Infinity);
+      const inset = row >= 9 * dpr ? dpr : 0, hgt = Math.max(3 * dpr, row - 2 * inset);
+      g.font = `600 ${(hgt >= 11 * dpr ? Math.min(10.5, hgt / dpr - 3) : 9.5) * dpr}px ${col.font}`;
+      g.textBaseline = 'middle';
+      for (const n of p.notes) {
+        const x0 = at(n.start - 0.5), x1 = Math.max(at(n.end - 0.5), x0 + 2 * dpr);
+        if (x1 < 0 || x0 > W) continue;
+        const y = yKey(n.midi) - hgt / 2, k = p.f0 ? 0.8 : 0.3 + 0.7 * Math.max(0, Math.min(1, 1 + (n.level - loud) / 30));
+        g.fillStyle = col.accent;
+        g.globalAlpha = k;
+        g.beginPath(); g.roundRect(x0, y, x1 - x0, hgt, Math.min(3 * dpr, hgt / 2)); g.fill();
+        g.globalAlpha = 1;
+        const name = noteName(440 * 2 ** ((n.midi - 69) / 12)).split(' ')[0];
+        if (x1 - x0 <= g.measureText(name).width + 8 * dpr) continue;
+        if (hgt >= 11 * dpr) { // in the bar
+          g.fillStyle = k > 0.55 ? col.onAccent : col.text; // a soft note's bar is nearer the background's colour
+          g.fillText(name, Math.max(x0, 0) + 4 * dpr, y + hgt / 2 + 0.5 * dpr);
+        } else { // the rows too thin for it: over the bar's start
+          g.fillStyle = k > 0.55 ? col.text : col.muted;
+          g.fillText(name, Math.max(x0, 0) + dpr, y - 5.5 * dpr);
+        }
+      }
+    }
+    if (p.f0) {
+      g.save();
+      g.beginPath(); g.rect(0, top, W, area); g.clip();
+      for (const [w, c] of [[3.5, col.bg], [1.6, col.text]]) {
+        g.strokeStyle = c;
+        g.lineWidth = w * dpr;
+        g.lineJoin = 'round';
+        g.beginPath();
+        let on = false;
+        for (let i = 0; i < p.f0.length; i++) {
+          const hz = p.f0[i];
+          if (!(hz > 0)) { on = false; continue; }
+          on ? g.lineTo(at(i), yOf(hz)) : g.moveTo(at(i), yOf(hz));
+          on = true;
+        }
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+  // the roll's keyboard, in the margin: the keys as a piano's seen from the side (the black ones shorter, the white
+  // ones meeting between them), each C named
+  function drawKeyboard(g, x, top, area, b, col) {
+    const a4 = 440 * 2 ** (keys.cents / 1200), mOf = (hz) => 69 + 12 * Math.log2(hz / a4);
+    const yKey = (m) => top + area * (1 - tAt(a4 * 2 ** ((m - 69) / 12), 1, b.fmin, b.fmax));
+    const kw = 15 * dpr, dark = luminance(col.bg) < 0.5, white = dark ? col.text : col.bg, black = dark ? col.bg : col.text;
+    g.save();
+    g.beginPath(); g.rect(x, top, GUTTER * dpr, area); g.clip();
+    g.fillStyle = white;
+    g.fillRect(x, top, kw, area);
+    for (let m = Math.floor(mOf(b.fmin)); m <= Math.ceil(mOf(b.fmax)); m++) {
+      const y0 = yKey(m + 0.5), y1 = yKey(m - 0.5), pc = ((m % 12) + 12) % 12;
+      if (isBlackKey(m)) {
+        g.fillStyle = black;
+        g.fillRect(x, y0, kw * 0.6, y1 - y0);
+        g.fillStyle = col.muted;
+        g.fillRect(x + kw * 0.6, Math.round((y0 + y1) / 2), kw * 0.4, 1); // two white keys meet behind it
+      } else if (pc === 0 || pc === 5) { // B | C and E | F: two white keys side by side
+        g.fillStyle = col.muted;
+        g.fillRect(x, Math.round(y1), kw, 1);
+      }
+      if (pc === 0 && y1 - yKey(m + 11.5) >= 11 * dpr) {
+        g.fillStyle = col.muted;
+        g.fillText(`C${Math.floor(m / 12) - 1}`, x + kw + 4 * dpr, Math.min(top + area - 6 * dpr, Math.max(top + 6 * dpr, (y0 + y1) / 2)));
+      }
+    }
+    g.fillStyle = col.line;
+    g.fillRect(x + kw, top, 1, area);
+    g.restore();
+  }
+  // how light a CSS colour is (0 … 1), read by drawing it
+  function luminance(colour) {
+    const c = new OffscreenCanvas(1, 1).getContext('2d');
+    c.fillStyle = colour; c.fillRect(0, 0, 1, 1);
+    const [r, gr, bl] = c.getImageData(0, 0, 1, 1).data;
+    return (0.2126 * r + 0.7152 * gr + 0.0722 * bl) / 255;
+  }
 
   // the F0 path over the spectrogram (an outlined line, broken where unvoiced) and, if shown, the notes as bars one
   // semitone high at their equal-tempered pitch, named when there is room; with no path (several notes at once)
@@ -297,7 +405,7 @@
       g.imageSmoothingEnabled = true;
       g.drawImage(off, x0, top, x1 - x0, area);
       // frequency labels
-      const o = opts, b = bounds(o, file.rate, file.band);
+      const o = ax, b = bounds(o, file.rate, file.band);
       g.fillStyle = 'rgba(255,255,255,.75)';
       for (const fq of freqTicks(o.scale, b.fmin, b.fmax)) {
         if (fq < b.fmin || fq > b.fmax || (!file.band && fq < 50)) continue;
@@ -309,6 +417,10 @@
       g.fillText('Hz', 7 * dpr, top + 12 * dpr); // the unit of the axis, on top of it
       if (d.pitch) drawPitch(g, d.pitch, top, area, W, xOf, o, b);
       drawShapes(g, top, area, xOf, o, b, file.rate);
+    } else if (d?.kind === 'roll') {
+      const b = bounds(ax, file.rate, file.band);
+      drawRoll(g, d.pitch, top, area, W, xOf, ax, b, { accent, onAccent: col('--on-accent') || bg, muted, line, faint, text, bg, font: c.getPropertyValue('--mono') });
+      drawShapes(g, top, area, xOf, ax, b, file.rate);
     } else if (d?.kind === 'modes') {
       drawModes(g, d, top, area, W, xOf, { accent, muted, line, faint, text, bg, font: c.getPropertyValue('--mono') });
     } else if (d?.kind === 'inst') {
@@ -424,7 +536,7 @@
     // bottom), a band of frequencies across a time-frequency view
     if (mode !== 'modes' && file.markers?.length) {
       g.font = `600 ${10 * dpr}px ${c.getPropertyValue('--mono')}`;
-      const b = mode === 'spectro' && opts ? bounds(opts, file.rate, file.band) : null;
+      const b = mode === 'spectro' && opts ? bounds(ax, file.rate, file.band) : null;
       const tagW = (m) => g.measureText(m.name).width + 8 * dpr;
       for (const m of file.markers) {
         if (m.kind === 'time') {
@@ -439,7 +551,7 @@
           markTag(g, m.name, m.color, Math.max(x0, 0), top + area - 14 * dpr, dpr, m.id === s.markerFocus); // named at the bottom: the top is the times'
         } else if (b && m.kind === 'band' && m.to >= b.fmin && m.at <= b.fmax) {
           // a band of frequencies across a time-frequency view; named at the right
-          const y = (fq) => top + area * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, fq)), opts.scale, b.fmin, b.fmax));
+          const y = (fq) => top + area * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, fq)), ax.scale, b.fmin, b.fmax));
           const y0 = y(m.to);
           markSpan(g, m.color, false, y0, y(m.at), 0, W, dpr, 0.18);
           markTag(g, m.name, m.color, W - tagW(m) - 6 * dpr, y0, dpr, m.id === s.markerFocus);
@@ -476,7 +588,8 @@
       if (!m.unit) g.fillRect(W, m.y, 4 * dpr, 1);
       g.fillText(m.txt, W + 7 * dpr, Math.min(top + area - 6 * dpr, Math.max(top + 6 * dpr, m.y)));
     }
-    if (mode === 'spectro' && opts && area > 80 * dpr) drawColourBar(g, W + 7 * dpr, top, area, { muted, line, text });
+    if (roll) drawKeyboard(g, W + 1, top, area, bounds(ax, file.rate, file.band), { muted, line, text, bg });
+    else if (mode === 'spectro' && opts && area > 80 * dpr) drawColourBar(g, W + 7 * dpr, top, area, { muted, line, text });
     g.textBaseline = 'alphabetic';
   }
 
@@ -650,8 +763,8 @@
   // where times and frequencies are on this view (CSS px of the canvas)
   const markerMap = () => {
     const tx = (sec) => edgeX(sec * f.rate), tf = mode === 'spectro' && opts;
-    const b = tf ? bounds(opts, f.rate, f.band) : null;
-    const fy = tf ? (hz) => RULER + (h - RULER) * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, hz)), opts.scale, b.fmin, b.fmax)) : undefined;
+    const b = tf ? bounds(ax, f.rate, f.band) : null;
+    const fy = tf ? (hz) => RULER + (h - RULER) * (1 - tAt(Math.min(b.fmax, Math.max(b.fmin, hz)), ax.scale, b.fmin, b.fmax)) : undefined;
     // the name tags, where draw() puts them: a time's at the top, an interval's at the bottom, a band's on the right
     const tag = (m) => {
       const { w: tw, h: th } = tagSize(m.name);
@@ -664,8 +777,8 @@
   };
   const secAt = (e) => frameAt(e) / f.rate;
   const hzAt = (e) => {
-    const r = canvas.getBoundingClientRect(), b = bounds(opts, f.rate, f.band);
-    return freqAt(Math.min(1, Math.max(0, 1 - (e.clientY - r.top - RULER) / (r.height - RULER))), opts.scale, b.fmin, b.fmax);
+    const r = canvas.getBoundingClientRect(), b = bounds(ax, f.rate, f.band);
+    return freqAt(Math.min(1, Math.max(0, 1 - (e.clientY - r.top - RULER) / (r.height - RULER))), ax.scale, b.fmin, b.fmax);
   };
   // the tool in hand: a point marker where clicked (and dragged), an interval or a band drawn from there
   function makeMarker(tool, e) {
@@ -710,8 +823,8 @@
     hover = { frame: fr, x: Math.min(1, (e.clientX - r.left) / pw), y: (e.clientY - r.top) / r.height };
     // the frequency pointed: where a band typed without values goes
     if (mode === 'spectro' && opts) {
-      const yy = (e.clientY - r.top - RULER) / (r.height - RULER), b = bounds(opts, f.rate, f.band);
-      s.hoverFreq = yy >= 0 && yy <= 1 ? freqAt(1 - yy, opts.scale, b.fmin, b.fmax) : null;
+      const yy = (e.clientY - r.top - RULER) / (r.height - RULER), b = bounds(ax, f.rate, f.band);
+      s.hoverFreq = yy >= 0 && yy <= 1 ? freqAt(1 - yy, ax.scale, b.fmin, b.fmax) : null;
     }
     if (mdrag) { dragTo(mdrag, mdrag.axis === 'y' ? hzAt(e) : secAt(e)); return; }
     if (!drag && !lassoOn && mode !== 'modes') {
@@ -739,11 +852,11 @@
       lassoPts = [];
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       if (pts.length < 4 || Math.max(...xs) - Math.min(...xs) < 4 || Math.max(...ys) - Math.min(...ys) < 4) return;
-      const b = bounds(opts, f.rate, f.band), area = h - RULER;
+      const b = bounds(ax, f.rate, f.band), area = h - RULER;
       s.shape = {
         pts: simplify(pts, 24).map(([x, y]) => [
           (f.view.start + (x / pw) * f.view.span) / f.rate,
-          freqAt(Math.min(1, Math.max(0, 1 - (y - RULER) / area)), opts.scale, b.fmin, b.fmax),
+          freqAt(Math.min(1, Math.max(0, 1 - (y - RULER) / area)), ax.scale, b.fmin, b.fmax),
         ]),
       };
       return;
@@ -821,8 +934,8 @@
         const k = Math.exp(dy * 0.01);
         if (mode === 'spectro' && opts) {
           const r = canvas.getBoundingClientRect(), y = (e.clientY - r.top - RULER) / (r.height - RULER);
-          const b = bounds(opts, file.rate, file.band);
-          file.band = zoomBand(opts, file.rate, file.band, k, freqAt(Math.min(1, Math.max(0, 1 - y)), opts.scale, b.fmin, b.fmax));
+          const b = bounds(ax, file.rate, file.band);
+          file.band = zoomBand(ax, file.rate, file.band, k, freqAt(Math.min(1, Math.max(0, 1 - y)), ax.scale, b.fmin, b.fmax));
         } else if (mode === 'wave') {
           file.amp = Math.min(1000, Math.max(1, (file.amp ?? 1) / k));
         }
@@ -854,7 +967,11 @@
     if (mode !== 'spectro') return `${t}`;
     const area = 1 - RULER / h, y = (hover.y - RULER / h) / area;
     if (y < 0) return t;
-    const b = bounds(opts, f.rate, f.band), fq = freqAt(1 - y, opts.scale, b.fmin, b.fmax);
+    const b = bounds(ax, f.rate, f.band), fq = freqAt(1 - y, ax.scale, b.fmin, b.fmax);
+    if (roll) { // the key under the pointer, and its frequency on the grid
+      const a4 = 440 * 2 ** (keys.cents / 1200), m = Math.round(69 + 12 * Math.log2(fq / a4)), hz = a4 * 2 ** ((m - 69) / 12);
+      return `${t} · ${noteName(440 * 2 ** ((m - 69) / 12)).split(' ')[0]} · ${hz < 1000 ? `${hz.toFixed(1)} Hz` : fmtFreq(hz, 3)}`;
+    }
     return `${t} · ${fmtFreq(fq)} · ${noteName(fq)}${levelAt(hover.x, y)}`;
   });
   // the colour bar's labelled levels: a round step, the floor and the top
@@ -911,7 +1028,7 @@
   {#if s.monitorLabel}<span class="monchip" style="top:{RULER + 6}px">{s.monitorLabel}</span>{/if}
   {#if !hint && readout}<span class="readchip mono">{readout}</span>{/if}
   {#if computing}<span class="computing mono" role="status"><span class="spin"></span>Computing…</span>{/if}
-  {#if f}<div class="gutter" style="top:{RULER}px;width:{GUTTER}px" title={mode === 'spectro' ? `Colour bar in ${dbRef(f)}: ${dbRefLong(f)}. Floor and top: in the view's settings` : mode === 'wave' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'} (Alt + wheel zooms it)` : mode === 'inst' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'}, over the frequency in Hz` : ''}></div>{/if}
+  {#if f}<div class="gutter" style="top:{RULER}px;width:{GUTTER}px" title={roll ? 'The keys, each C named (Alt + wheel zooms them)' : mode === 'spectro' ? `Colour bar in ${dbRef(f)}: ${dbRefLong(f)}. Floor and top: in the view's settings` : mode === 'wave' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'} (Alt + wheel zooms it)` : mode === 'inst' ? `Amplitude, ${f.unit ? `in ${f.unit}` : '1 = full scale'}, over the frequency in Hz` : ''}></div>{/if}
 </div>
 {#if hint}<p class="hint readout" title="Drag selects · Shift+click extends · Wheel scrolls · Ctrl/⌘+wheel zooms · Alt+wheel zooms the amplitude">{readout || '\u00a0'}</p>{/if}
 

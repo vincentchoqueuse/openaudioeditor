@@ -107,6 +107,35 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.equal(parseFreq(fmtFreq(1234.5)), 1230); // fmtFreq rounds to its digits
 }
 
+// the piano roll (methods.js): which views are one, the keys it shows, their range in Hz
+{
+  const { isRoll, rollKeys, rollRange, isBlackKey } = await import('./ui/src/lib/methods.js');
+  // several notes at once: a roll unless told otherwise; one voice: when asked; no other method
+  assert.deepEqual([{ method: 15 }, { method: 15, roll: false }, { method: 12 }, { method: 12, roll: true }, { method: 0, roll: true }].map(isRoll), [true, false, false, true, false]);
+  // the keys of the notes with two around; two octaves at least; the middle of the keyboard when nothing was found
+  assert.deepEqual(rollKeys({ notes: [{ midi: 40 }, { midi: 76 }] }), [38, 78]);
+  assert.deepEqual(rollKeys({ notes: [{ midi: 60 }] }), [48, 72]);
+  assert.deepEqual(rollKeys({ notes: [] }), [46, 74]);
+  assert.deepEqual(rollKeys(null), [46, 74]);
+  assert.deepEqual(rollKeys({ notes: [{ midi: 1 }, { midi: 126 }] }), [0, 127]);
+  // one voice: its F0 path counts too, on the grid (a path at 466.16 Hz is A4 when A4 is tuned 100 cents up)
+  assert.deepEqual(rollKeys({ notes: [], f0: Float32Array.of(NaN, 440, 880) }), [63, 87]);
+  assert.deepEqual(rollKeys({ notes: [], f0: [440 * 2 ** (1 / 12)], tuning: 100 }), [57, 81]);
+  // the range: half a key past each end, moved with the tuning
+  const [lo, hi] = rollRange([69, 69]);
+  assert.ok(Math.abs(lo - 440 * 2 ** (-0.5 / 12)) < 1e-9 && Math.abs(hi - 440 * 2 ** (0.5 / 12)) < 1e-9);
+  assert.ok(Math.abs(rollRange([69, 69], 100)[0] / lo - 2 ** (1 / 12)) < 1e-12);
+  // the black keys of an octave from C, and below 0
+  assert.deepEqual([...Array(12).keys()].filter(isBlackKey), [1, 3, 6, 8, 10]);
+  assert.ok(isBlackKey(61) && !isBlackKey(60) && isBlackKey(-2));
+  // a view's own range is its axis (freqscale.bounds), under Nyquist, and the band zoomed into within it
+  const { bounds } = await import('./ui/src/lib/freqscale.js');
+  assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 2000] }, 44100), { fmin: 100, fmax: 2000 });
+  assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 9000] }, 8000), { fmin: 100, fmax: 4000 });
+  assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 2000] }, 44100, [50, 400]), { fmin: 100, fmax: 400 });
+  assert.deepEqual(bounds({ scale: 1, win: 2048 }, 44100), { fmin: 44100 / 2048, fmax: 22050 });
+}
+
 // the scalogram's wavelets: the UI's defaults (methods.js WAVELETS) are the engine's (a setting of 0 asks for them)
 {
   const { WAVELETS } = await import('./ui/src/lib/methods.js');

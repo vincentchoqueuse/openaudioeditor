@@ -261,13 +261,12 @@ const paint = (levels, lut) => {
 // workers it holds about k times the columns. A view's tile still waiting when it asks for another is dropped.
 async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
   if (o.method === 8) return hhtTile(pid, a, b, cols, height, o, lut, budgetMs);
-  if (o.method === 12) { // pitch and notes: a spectrogram under the F0 path
+  if (o.method === 12 || o.method === 15) { // pitch and notes (12), several notes at once (15)
+    const notes = o.method === 12 ? pitchOf : chordsOf;
+    // drawn as a piano roll: the notes alone, no spectrogram to compute; else a spectrogram under them
+    if (o.roll) return { roll: true, cols, ms: 0, pitch: await notes(pid, a, b, o, budgetMs) };
     const t = await tile(pid, a, b, cols, height, { ...o, method: 0 }, lut, budgetMs);
-    return { ...t, pitch: await pitchOf(pid, a, b, o, budgetMs) };
-  }
-  if (o.method === 15) { // several notes at once: a spectrogram under the notes
-    const t = await tile(pid, a, b, cols, height, { ...o, method: 0 }, lut, budgetMs);
-    return { ...t, pitch: await chordsOf(pid, a, b, o, budgetMs) };
+    return { ...t, pitch: await notes(pid, a, b, o, budgetMs) };
   }
   const A = await analysis();
   if (speed === null) calibrate(A);

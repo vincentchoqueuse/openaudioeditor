@@ -461,7 +461,7 @@ just check      # everything that must pass before handing back:
   range (kept until it changes, its work estimated as frames × pitch states and declined past twice the budget),
   drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named); 15 notes, several
   at once (below), the worker's own too: a spectrogram tile plus the notes, drawn by the same bars, each as opaque
-  as it is loud.
+  as it is loud; or, for both, a piano roll (below), which computes no spectrogram.
 - **Several notes at once** (`tfr::multipitch`, `analysis/src/notes.rs`, the view **Notes, several at once**; for a
   piano, a guitar, a harp): the spectrogram (frames of about 93 ms, bands 0.15 ERB wide) fitted by a sum of notes,
   each a comb of partials at k·f0·√(1 + B k²) (a stiff string) under its own smooth envelope (after Vincent, Bertin
@@ -491,6 +491,16 @@ just check      # everything that must pass before handing back:
   two notes wherever it wavers across the border. The bars are drawn on the grid; the keys (names, MIDI) are the
   grid's, a note's `pitch` stays in semitones of 440 Hz. Past a quarter tone the sound alone cannot tell a tuning
   from a transposition: that is what setting A4 is for.
+- **Piano roll** (the note views' **Drawn on**: Piano roll or Spectrogram, `rep.roll`; `methods.js` `isRoll` — several
+  notes at once: a roll unless told otherwise; one voice: a spectrogram unless asked): a row per key of the grid (the
+  black keys' rows shaded, a line under each C), the notes as bars in the accent colour (each as opaque as it is
+  loud, named in the bar, or over its start when the rows are thin), one voice's F0 path over them, and in the margin
+  a keyboard with each C named instead of the colour bar (`Waveform` `drawRoll`, `drawKeyboard`). The keys shown are
+  those of the notes found with two around, two octaves at least (`rollKeys`). It is the view's own frequency axis
+  (`ax`: those keys as `range` on a log axis, where a semitone is a row; `freqscale.bounds` takes it), so the
+  reading (time, key, its frequency on the grid), Alt + wheel, the markers' bands and an image saved (which keeps
+  the keyboard) work as on any time-frequency view. The worker then computes the notes alone (`tile` with
+  `o.roll`), and the settings show none of the spectrogram's.
 - **Notes as MIDI** (`lib/midi.js`, `session.exportMidi`), of the selection, else the whole sound (the worker's
   `notes`: no budget), written as a format-0 file at the tempo found (else 120: the seconds are the same).
   Export → **Notes (.mid)**: one voice, the notes pYIN finds (half an hour at most; the pitch view's settings when
@@ -511,7 +521,8 @@ just check      # everything that must pass before handing back:
   librosa** in `tfr/validation` (the next row to add there).
 - **Next for notes**: the multi-pitch model measured on recordings with their notes (MAPS, MAESTRO), not only on
   a sampler; Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
-  against the Python package, to compare with; a piano roll.
+  against the Python package, to compare with; the piano roll's notes edited by hand (moved, removed) before the
+  MIDI export.
 - **Spectral editing** (`engine/src/dsp/spectral.rs`, the **Spectral edit** effect): S, or the lasso button of a
   time-frequency tab, arms the lasso; a shape drawn on the view (simplified by Ramer-Douglas-Peucker to at most 24
   vertices, kept as (seconds, Hz) in hidden parameters `n`, `t1`/`f1` … `t24`/`f24`) waits in `session.shape` with a

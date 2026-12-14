@@ -5,11 +5,12 @@ const imel = (m) => 700 * (10 ** (m / 2595) - 1);
 
 export const SCALES = [{ id: 0, label: 'Linear' }, { id: 1, label: 'Log' }, { id: 2, label: 'Mel' }];
 
-// the axis's range: the whole (from 0, or 20 Hz on a log scale, to Nyquist), or the band zoomed into (band: [lo, hi]
-// Hz, the file's, shared by its time-frequency views; null: the whole)
+// the axis's range: the whole (from 0, or 20 Hz on a log scale, to Nyquist; a view that shows a range of its own,
+// o.range: [lo, hi] Hz — a piano roll's keys — that one), or the band zoomed into (band: [lo, hi] Hz, the file's,
+// shared by its time-frequency views; null: the whole)
 export function bounds(o, rate, band = null) {
-  const fmax = rate / 2;
-  const fmin = Math.min(o.scale === 1 ? Math.max(20, rate / o.win) : 0, fmax * 0.5);
+  const fmax = o.range ? Math.min(rate / 2, o.range[1]) : rate / 2;
+  const fmin = Math.min(o.range ? o.range[0] : o.scale === 1 ? Math.max(20, rate / o.win) : 0, fmax * 0.5);
   if (!band) return { fmin, fmax };
   const lo = Math.max(fmin, Math.min(band[0], fmax)), hi = Math.min(fmax, Math.max(band[1], fmin));
   return hi > lo ? { fmin: lo, fmax: hi } : { fmin, fmax };

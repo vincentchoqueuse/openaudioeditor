@@ -11,7 +11,7 @@
   import { theme } from './theme.svelte.js';
   import { CHANNELS } from './reps.js';
   import EmdSettings from './EmdSettings.svelte';
-  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, NOTE_FLOORS, A4S, a4Of, nearestNote, isPitch, isChords } from './methods.js';
+  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, NOTE_FLOORS, A4S, a4Of, nearestNote, isPitch, isChords, isRoll } from './methods.js';
   import { FAMILIES, METHODS, isCwt, isWv, isHht, reassigns, windowsFor, LENGTHS, SMOOTHINGS, BUDGETS, EMD_BUDGETS, WAVELETS, waveletOf, waveletValue, waveletName, isSpreadKernel, ms, secs } from './methods.js';
   import { EMD_BUDGET } from './reps.js';
   import { dbRef, dbRefLong, resolution, fmtDur, windowName } from './units.js';
@@ -30,6 +30,7 @@
   const emd = $derived(!tf || isHht(m)); // a decomposition: the modes' lanes, or the Hilbert-Huang spectrum
   const budgets = $derived(emd ? EMD_BUDGETS : BUDGETS);
   const st = $derived(status);
+  const roll = $derived(isRoll(sp)); // the notes on a piano roll: no spectrogram, so none of its settings
   const shapes = $derived(windowsFor(m));
   // the wavelet's one setting: Morlet's ω0, the others' in wparams (a new object, the defaults being shared)
   const wv = $derived(waveletOf(sp));
@@ -106,6 +107,10 @@
 {#if tf && isChords(m)}
   <h3 class="sub">Notes</h3>
   <div class="ptable">
+    <div class="param" title="Piano roll: a row per key, the notes as bars, a keyboard in the margin. Spectrogram: the notes drawn over it, to check them against the sound">
+      <span class="label">Drawn on</span>
+      <div class="cell"><Seg wide items={[{ id: true, label: 'Piano roll' }, { id: false, label: 'Spectrogram' }]} value={roll} onpick={(id) => (sp.roll = id)} label="The notes drawn on" /></div>
+    </div>
     <div class="param" title="A note starts this far under the loudest note around it at most: lower finds softer notes, and more that were not played">
       <span class="label">Floor</span>
       <Select value={sp.notesFloor ?? -20} onchange={(v) => (sp.notesFloor = v)} label="Floor of the notes"
@@ -126,6 +131,10 @@
 {#if tf && isPitch(m)}
   <h3 class="sub">Pitch</h3>
   <div class="ptable">
+    <div class="param" title="Piano roll: a row per key, the notes as bars, a keyboard in the margin. Spectrogram: the notes drawn over it, to check them against the sound">
+      <span class="label">Drawn on</span>
+      <div class="cell"><Seg wide items={[{ id: true, label: 'Piano roll' }, { id: false, label: 'Spectrogram' }]} value={roll} onpick={(id) => (sp.roll = id)} label="The notes drawn on" /></div>
+    </div>
     <div class="param" title="The lowest note sought: its period must fit in the frame">
       <span class="label">Lowest</span>
       <Select value={nearestNote(PITCH_LOW, sp.pitchMin).hz} label="Lowest note" options={PITCH_LOW.map((n) => ({ value: n.hz, label: `${n.name} · ${n.hz.toFixed(1)} Hz` }))}
@@ -158,7 +167,7 @@
   <Seg wide items={CHANNELS} value={sp.chan ?? -1} onpick={(id) => (sp.chan = id)} label="Channel" />
 {/if}
 
-{#if tf && !emd}
+{#if tf && !emd && !roll}
 <h3 class="sub">{winLabel}</h3>
 <div class="ptable">
   <div class="param" title={isCwt(m) ? 'The frame the wavelets are computed in: its length sets the lowest frequency' : isWv(m) ? 'The lag window: the frequency smoothing of the Wigner-Ville' : 'The analysis window: longer = finer in frequency, coarser in time'}>
@@ -179,7 +188,7 @@
 </div>
 {/if}
 
-{#if tf}
+{#if tf && !roll}
 <h3 class="sub">Display</h3>
 <div class="ptable">
   <div class="param">
@@ -211,7 +220,7 @@
 
 <details class="more" bind:open={more}>
 <summary>Details</summary>
-{#if tf && f}
+{#if tf && f && !roll}
 <div class="drawn mono">
   <p title="{dbRefLong(f)}{isHht(m) ? ' (of each mode\'s instantaneous amplitude)' : isWv(m) ? '. Wigner-Ville is not positive: negative values at the floor' : ''}"><span class="k">Levels</span>{dbRef(f)}, {sp.floorDb} to {sp.topDb}</p>
   {#if isCwt(m)}
@@ -232,7 +241,7 @@
   <div class="param">
     <span class="label">Last view</span>
     <span class="cell cost mono" class:warn={st?.reduced} class:error={st?.tooHeavy}>
-      {#if !st}…{:else if st.tooHeavy}declined (≈ {secs(st.fullMs)}){:else if st.reduced}{secs(st.ms)} · reduced (full ≈ {secs(st.fullMs)}){:else}{secs(st.ms)}{/if}
+      {#if !st}…{:else if st.tooHeavy}declined (≈ {secs(st.fullMs)}){:else if st.reduced}{secs(st.ms)} · reduced (full ≈ {secs(st.fullMs)}){:else}{secs(roll ? st.pitchMs ?? 0 : st.ms)}{/if}
     </span>
   </div>
 </div>

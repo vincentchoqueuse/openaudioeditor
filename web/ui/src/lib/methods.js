@@ -38,6 +38,24 @@ export const isSpreadKernel = (m) => m === 13 || m === 14;
 export const isHht = (m) => m === 8;
 export const isPitch = (m) => m === 12;
 export const isChords = (m) => m === 15; // several notes at once
+// the notes drawn as a piano roll (a row per key) instead of over a spectrogram: several notes at once unless told
+// otherwise, one voice when asked
+export const isRoll = (o) => (o?.method === 15 ? o.roll !== false : o?.method === 12 && o.roll === true);
+// the keys a roll shows, from what was found ({ notes, f0?, tuning }): its notes (and the F0 path) with two keys
+// around, two octaves at least, as [lo, hi] MIDI on the grid; the middle of the keyboard when nothing was found
+export function rollKeys(p) {
+  const a4 = 440 * 2 ** ((p?.tuning ?? 0) / 1200);
+  let lo = 127, hi = 0;
+  for (const n of p?.notes ?? []) { lo = Math.min(lo, n.midi); hi = Math.max(hi, n.midi); }
+  for (const hz of p?.f0 ?? []) if (hz > 0) { const m = 69 + 12 * Math.log2(hz / a4); lo = Math.min(lo, Math.floor(m)); hi = Math.max(hi, Math.ceil(m)); }
+  if (lo > hi) { lo = 48; hi = 72; }
+  lo -= 2; hi += 2;
+  while (hi - lo < 24) { lo--; hi++; }
+  return [Math.max(0, lo), Math.min(127, hi)];
+}
+// those keys as a range of frequencies (half a key more at each end), on the grid `cents` from 440 Hz
+export const rollRange = ([lo, hi], cents = 0) => [lo - 0.5, hi + 0.5].map((m) => 440 * 2 ** ((m - 69) / 12 + cents / 1200));
+export const isBlackKey = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 // how far under the loudest note around it a note may start (dB)
 export const NOTE_FLOORS = [-10, -15, -20, -25, -30];
 // the A4 the notes are named from (Hz); 0: found in the sound, within a quarter tone of 440
