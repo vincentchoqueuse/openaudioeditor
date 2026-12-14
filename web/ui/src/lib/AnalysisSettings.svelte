@@ -11,7 +11,7 @@
   import { theme } from './theme.svelte.js';
   import { CHANNELS } from './reps.js';
   import EmdSettings from './EmdSettings.svelte';
-  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, nearestNote, isPitch } from './methods.js';
+  import { PITCH_LOW, PITCH_HIGH, PITCH_FRAMES, NOTE_FLOORS, nearestNote, isPitch, isChords } from './methods.js';
   import { FAMILIES, METHODS, isCwt, isWv, isHht, reassigns, windowsFor, LENGTHS, SMOOTHINGS, BUDGETS, EMD_BUDGETS, WAVELETS, waveletOf, waveletValue, waveletName, isSpreadKernel, ms, secs } from './methods.js';
   import { EMD_BUDGET } from './reps.js';
   import { dbRef, dbRefLong, resolution, fmtDur, windowName } from './units.js';
@@ -102,6 +102,21 @@
   </div>
 {/if}
 
+
+{#if tf && isChords(m)}
+  <h3 class="sub">Notes</h3>
+  <div class="ptable">
+    <div class="param" title="A note starts this far under the loudest note around it at most: lower finds softer notes, and more that were not played">
+      <span class="label">Floor</span>
+      <Select value={sp.notesFloor ?? -20} onchange={(v) => (sp.notesFloor = v)} label="Floor of the notes"
+              options={NOTE_FLOORS.map((v) => ({ value: v, label: `${v} dB` }))} />
+    </div>
+    <div class="param" title="Stiff: each note's partials a little sharp of harmonic, fitted string by string (a piano, a guitar). Harmonic: exact multiples (an organ, winds)">
+      <span class="label">Partials</span>
+      <div class="cell"><Seg wide items={[{ id: true, label: 'Stiff' }, { id: false, label: 'Harmonic' }]} value={sp.notesStiff !== false} onpick={(id) => (sp.notesStiff = id)} label="Partials" /></div>
+    </div>
+  </div>
+{/if}
 
 {#if tf && isPitch(m)}
   <h3 class="sub">Pitch</h3>

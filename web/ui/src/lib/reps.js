@@ -5,7 +5,7 @@
 // The instantaneous view ('inst') demodulates one component: its amplitude and its frequency against time.
 // The empirical modes ('modes': one lane per mode) and the Hilbert-Huang spectrum (method 8) share the settings of the
 // decomposition (EMD_DEFAULTS).
-import { METHODS, FAMILIES, LENGTHS, WINDOW_NAMES, EMD_FAMILY, EMD_KINDS, ORDERS, PITCH_LOW, PITCH_HIGH, PITCH_DEFAULT, nearestNote, isHht, isPitch, isSpreadKernel, ms, waveletName } from './methods.js';
+import { METHODS, FAMILIES, LENGTHS, WINDOW_NAMES, EMD_FAMILY, EMD_KINDS, ORDERS, PITCH_LOW, PITCH_HIGH, PITCH_DEFAULT, nearestNote, isHht, isPitch, isChords, isSpreadKernel, ms, waveletName } from './methods.js';
 import { SCALES } from './freqscale.js';
 import { fmtFreq } from './timefmt.js';
 
@@ -13,7 +13,7 @@ import { fmtFreq } from './timefmt.js';
 export const EMD_DEFAULTS = Object.freeze({ emd: 0, sift: 1, siftK: 10, trials: 20, noise: 0.2, maxModes: 0 });
 export const EMD_BUDGET = 2500;
 export const TF_DEFAULTS = Object.freeze({ win: 2048, scale: 1, floorDb: -100, topDb: -10, window: 0, cmap: 'theme', method: 0,
-  omega0: 6, wavelet: 0, wparams: {}, sigma: 1, smooth: 256, budget: 350, chan: -1, subM: 32, order: 'mdl', sines: 4, pitchMin: PITCH_DEFAULT.min, pitchMax: PITCH_DEFAULT.max, pitchFrame: 2048,
+  omega0: 6, wavelet: 0, wparams: {}, sigma: 1, smooth: 256, budget: 350, chan: -1, subM: 32, order: 'mdl', sines: 4, pitchMin: PITCH_DEFAULT.min, pitchMax: PITCH_DEFAULT.max, pitchFrame: 2048, notesFloor: -20, notesStiff: true,
   notes: true, ...EMD_DEFAULTS });
 // demod: 0 the analytic signal (Hilbert), 1 the Teager-Kaiser operator (DESA-1); the band kept, lo–hi Hz (hi 0:
 // the whole sound); scale: the frequency axis, 0 linear, 1 log
@@ -99,6 +99,7 @@ export function repSummary(r, rate, nch = 1) {
   if (r.kind === 'spectrum') return [`${r.n} points · ${(rate / r.n).toFixed(1)} Hz`, SPECTRUM_WINDOWS.find((w) => w.id === r.window)?.label, `${Math.round((r.overlap ?? 0.5) * 1000) / 10} %`,
     (r.lines ?? 'off') !== 'off' ? `${LINE_METHODS.find((l) => l.id === r.lines)?.label} ${subSummary(r)}` : '', chanName(r, nch)].filter(Boolean).join(' · ');
   if (r.kind === 'modes' || isHht(r.method)) return [emdSummary(r), r.kind === 'tf' ? SCALES.find((x) => x.id === r.scale)?.label?.toLowerCase() : '', chanName(r, nch)].filter(Boolean).join(' · ');
+  if (isChords(r.method)) return [`floor ${r.notesFloor ?? -20} dB`, r.notesStiff === false ? 'harmonic' : 'stiff strings', chanName(r, nch)].filter(Boolean).join(' · ');
   if (isPitch(r.method)) {
     return [`${nearestNote(PITCH_LOW, r.pitchMin ?? PITCH_DEFAULT.min).name}–${nearestNote(PITCH_HIGH, r.pitchMax ?? PITCH_DEFAULT.max).name}`, `frame ${r.pitchFrame ?? 2048}`, chanName(r, nch)].filter(Boolean).join(' · ');
   }

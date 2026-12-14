@@ -265,6 +265,10 @@ async function tile(pid, a, b, cols, height, o, lut, budgetMs = 350) {
     const t = await tile(pid, a, b, cols, height, { ...o, method: 0 }, lut, budgetMs);
     return { ...t, pitch: await pitchOf(pid, a, b, o, budgetMs) };
   }
+  if (o.method === 15) { // several notes at once: a spectrogram under the notes
+    const t = await tile(pid, a, b, cols, height, { ...o, method: 0 }, lut, budgetMs);
+    return { ...t, pitch: await chordsOf(pid, a, b, o, budgetMs) };
+  }
   const A = await analysis();
   if (speed === null) calibrate(A);
   const { rate } = projects.get(pid);
@@ -323,6 +327,35 @@ async function pitchOf(pid, a, b, o, budgetMs) {
   return value;
 }
 
+// ---- several notes at once (tfr::multipitch) ----
+// The model keeps the spectrogram of all it reads: five minutes at most. Its work goes as the sound's length (timed
+// on each run). A view reads the whole sound once when that fits in thirty times its budget (the notes are then
+// there at every zoom, until the sound changes), else the part in view and two seconds around it.
+const CHORDS_LONGEST = 300; // seconds
+let chordsMsPerSec = 35; // a first guess for WebAssembly
+let chordsKept = null;
+// the notes of [a, b), in frames of the sound: { start, end, midi, pitch, level, stiffness }, and the tuning
+async function chords(pid, a, b, o) {
+  const { rate } = projects.get(pid), x = ed.signal(pid, a, b - a, o.chan ?? -1);
+  const { value: r, ms } = await run('multipitch', [x, rate, { floorDb: o.notesFloor ?? -20, stiff: o.notesStiff !== false }], [x.buffer]);
+  if (b - a > rate) chordsMsPerSec = 0.5 * chordsMsPerSec + 0.5 * (ms * rate) / (b - a);
+  return { notes: r.notes.map((n) => ({ ...n, start: a + n.start, end: a + n.end })), tuning: r.tuning, ms };
+}
+async function chordsOf(pid, a, b, o, budgetMs) {
+  const { rate } = projects.get(pid), len = ed.len(pid), allow = Math.max(budgetMs, 350) * 30;
+  const fits = (n) => n <= CHORDS_LONGEST * rate && (n / rate) * chordsMsPerSec <= allow;
+  let [from, to] = [0, len];
+  if (!fits(len)) [from, to] = [Math.max(0, Math.floor(a - 2 * rate)), Math.min(len, Math.ceil(b + 2 * rate))];
+  if (to <= from) return { notes: [], a0: 0, hop: 1, ms: 0 };
+  if (!fits(to - from)) return { tooHeavy: true, estMs: ((to - from) / rate) * chordsMsPerSec };
+  const key = JSON.stringify([pid, o.ver ?? 0, from, to, o.chan ?? -1, o.notesFloor ?? -20, o.notesStiff !== false]);
+  if (chordsKept?.key === key) return chordsKept.value;
+  // the notes' times are frames of the sound: a hop of one from 0, as the view reads pYIN's
+  const value = { ...(await chords(pid, from, to, o)), a0: 0, hop: 1, whole: from === 0 && to === len };
+  chordsKept = { key, value };
+  return value;
+}
+
 // ---- tempo and beats, the notes of a stretch (asked once, on a command: no budget, but no more than half an hour) ----
 const LONGEST = 1800; // seconds
 function stretch(pid, a, b, what) {
@@ -338,8 +371,13 @@ async function beatsOf(pid, a, b) {
   const { value: r } = await run('beats', [x, rate, { frame: 4 * hop, hop }], [x.buffer]);
   return { tempo: r.tempo, bpm: r.bpm, beats: Array.from(r.beats, (v) => a + v) };
 }
-// the notes of [a, b) (pYIN: one voice), in frames of the sound: { start, end, midi, pitch }
+// the notes of [a, b), in frames of the sound: { start, end, midi, pitch }, by pYIN (one voice), or with `o.chords`
+// where several sound together ({ …, level, stiffness } too; five minutes at most)
 async function notesOf(pid, a, b, o = {}) {
+  if (o.chords) {
+    if (b - a > CHORDS_LONGEST * projects.get(pid).rate) throw new Error('Chords: five minutes at most (select a part)');
+    return (await chords(pid, a, b, o)).notes;
+  }
   const rate = stretch(pid, a, b, 'Notes');
   const fmin = o.pitchMin ?? 65.41, fmax = Math.min(o.pitchMax ?? 2093, rate / 2), frame = o.pitchFrame ?? 2048, hop = frame / 4;
   const x = ed.signal(pid, a, b - a, o.chan ?? -1);

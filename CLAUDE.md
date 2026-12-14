@@ -84,10 +84,11 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── subspace.rs         # MUSIC, root-MUSIC, TLS-ESPRIT, MDL / AIC order, line amplitudes, a sound's lines band by band
 │       ├── pitch.rs            # pYIN (librosa's, to the bit) and the notes of its F0 path
 │       ├── beat.rs             # tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming
+│       ├── multipitch.rs       # several notes at once: a sparse harmonic model of the spectrogram, stiff strings
 │       ├── linalg.rs           # symmetric eig (Householder + divide and conquer), eigvals (Hessenberg + Francis QR), roots, LU, QR
 │       ├── cost.rs             # pre-diagnosis: estimated operations of a tile
 │       ├── tile.rs, grid.rs    # any method on a screen grid (linear / log / mel)
-│       ├── signals.rs          # fmlin, fmsin, fmconst, amgauss, impulse, noise
+│       ├── signals.rs          # fmlin, fmsin, fmconst, amgauss, impulse, noise, string (a struck stiff string)
 │       ├── measures.rs         # Rényi entropy
 │       └── fft.rs, complex.rs  # radix-2² FFT, real FFT, plans cached (Fft::cached), C64
 ├── analysis/                   # Rust crate → analysis.wasm: the a_* C ABI over tfr (lazy-loaded)
@@ -98,6 +99,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── subspace.rs         # a_subspace (the Spectrum's lines), tile p packing (m + 256 × order code)
 │       ├── pitch.rs            # a_pyin: the F0 path and notes of a stretch
 │       ├── beat.rs             # a_beats: the tempo and the beats of a stretch
+│       ├── notes.rs            # a_notes: the notes of a stretch where several sound together
 │       └── spectrum.rs         # Welch-averaged magnitude spectrum
 ├── web/
 │   ├── README.md
@@ -203,7 +205,8 @@ just check      # everything that must pass before handing back:
     `a_hht`, `a_inst` (the instantaneous amplitude and frequency of a stretch, per screen column; ABI 4); `a_tile`
     takes `c0` and `total` (a part of a tile: its columns c0 … of `total`; analysis ABI 5); `a_beats` (the tempo and
     the beats of a stretch; analysis ABI 6); `a_subspace` takes the bands' decimation `d` and gives back the
-    stretch fitted and the decimation used (analysis ABI 7).
+    stretch fitted and the decimation used (analysis ABI 7); `a_notes` (the notes of a stretch where several sound
+    together; analysis ABI 8).
 - Startup handshake: the worker answers `ready` (with the catalog) or `error`; the main
   thread rejects after a timeout, so a crash never hangs the page. Requests carry an id.
 - `web/test_wasm.mjs` loads the same `.wasm` under Node: the end-to-end test of the ABI.
@@ -455,10 +458,32 @@ just check      # everything that must pass before handing back:
   model per column is too heavy to follow a zoom): their place is the Spectrum's lines; 12 pitch and notes
   (pYIN), the worker's own like 8: a spectrogram tile (the rep's window settings) plus `a_pyin` on the visible
   range (kept until it changes, its work estimated as frames × pitch states and declined past twice the budget),
-  drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named).
-- **Notes as MIDI** (`lib/midi.js`, Export → Notes (.mid), `session.exportMidi`): the notes pYIN finds in the
-  selection, else the whole sound (the worker's `notes`: no budget, half an hour at most; the pitch view's settings
-  when there is one), written as a format-0 file at the tempo found (else 120: the seconds are the same). One voice.
+  drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named); 15 notes, several
+  at once (below), the worker's own too: a spectrogram tile plus the notes, drawn by the same bars, each as opaque
+  as it is loud.
+- **Several notes at once** (`tfr::multipitch`, `analysis/src/notes.rs`, the view **Notes, several at once**; for a
+  piano, a guitar, a harp): the spectrogram (frames of about 93 ms, bands 0.15 ERB wide) fitted by a sum of notes,
+  each a comb of partials at k·f0·√(1 + B k²) (a stiff string) under its own smooth envelope (after Vincent, Bertin
+  & Badeau 2010), with a penalty λ Σ √h that prefers few notes (β-divergence, β = 1/2, multiplicative updates);
+  two fits: every note of the range, then the notes heard, each at its own f0 and B. A note starts over a floor
+  under the loudest note around it (−20 dB; the view's **Floor**), its start read where its partials' bands rise;
+  one that leads less than a third of its own spectrum is another note's partial. **Partials**: Stiff, or
+  Harmonic (no B fitted).
+  - Measured (`cargo run --release -p tfr --example multipitch`; a note found: the same key within 50 ms): struck
+    strings, precision 0.80, recall 0.90; the same scenarios on a sampled piano, 0.88 and 0.94. What it finds that
+    was not played is mostly short and 15 to 25 dB under the loudest note. It may take a soft note an octave or a
+    twelfth over a loud one for its partial; the lowest octave is the least sure.
+  - In the page (`engine-worker.js` `chordsOf`): about 30 ms per second of sound in WebAssembly, the model keeping
+    the spectrogram of all it reads, so five minutes at most. A view reads the whole sound once when that fits in
+    thirty times its budget (the notes are then there at every zoom, until the sound changes), else the part in
+    view and two seconds around it; declined past that ("Notes: zoom in").
+  - To try it: the synthetic data's **Struck chords** (four chords of stiff strings, each ringing under the next).
+- **Notes as MIDI** (`lib/midi.js`, `session.exportMidi`), of the selection, else the whole sound (the worker's
+  `notes`: no budget), written as a format-0 file at the tempo found (else 120: the seconds are the same).
+  Export → **Notes (.mid)**: one voice, the notes pYIN finds (half an hour at most; the pitch view's settings when
+  there is one). Export → **Chords (.mid)**: several notes at once (five minutes at most; the settings of the
+  Notes, several at once view when there is one), each note's velocity from its level (100 for the loudest, 2 less
+  per dB).
 - **Tempo and beats** (`tfr::beat`, `analysis/src/beat.rs`, the Markers tab's **Tempo**, the palette's Detect the
   tempo and the beats; Ellis, J. New Music Research 2007, with librosa's choices): the onset strength (a 128-band
   mel spectrogram in dB, its rise from one frame to the next, the median over the bands; frames of about 46 ms
@@ -471,8 +496,9 @@ just check      # everything that must pass before handing back:
   them into numbered time markers (to move, name, export). As markers, they stay where they are when the sound is
   edited. Tested on click tracks (tempo to 0.5 %, each beat within two hops of a click); **not yet compared with
   librosa** in `tfr/validation` (the next row to add there).
-- **Next for notes**: Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
-  against the Python package; a piano roll.
+- **Next for notes**: the multi-pitch model measured on recordings with their notes (MAPS, MAESTRO), not only on
+  a sampler; Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
+  against the Python package, to compare with; a piano roll.
 - **Spectral editing** (`engine/src/dsp/spectral.rs`, the **Spectral edit** effect): S, or the lasso button of a
   time-frequency tab, arms the lasso; a shape drawn on the view (simplified by Ramer-Douglas-Peucker to at most 24
   vertices, kept as (seconds, Hz) in hidden parameters `n`, `t1`/`f1` … `t24`/`f24`) waits in `session.shape` with a
@@ -715,7 +741,8 @@ key, a gear — never on screen by default.
     signal, linear and exponential chirps, Gaussian atoms, two close tones, impulses, synthetic
     vowels, birdsong, noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo,
     48 kHz), ping-pong (stereo), AM and FM (stereo), a modulated tone (one component, its amplitude and
-    frequency laws written in the code: what the Instantaneous view reads), a tone in noise, a plucked string. A click
+    frequency laws written in the code: what the Instantaneous view reads), a tone in noise, a plucked string, struck chords (stiff strings, several
+    notes at once). A click
     opens one (`session.openExample`; it moves to Open, its code in the Source tab: changed and
     applied, it is no longer the one of the list). The same list is the palette's "Synthetic data: …".
 - **Stereo**: the waveform has a lane per channel; each time-frequency representation and the
@@ -1129,6 +1156,7 @@ key, a gear — never on screen by default.
 - [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
 - [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr
 - [x] Silence removal (the Remove silences effect), F0 detection (pYIN) and its notes as a MIDI file
+- [x] Several notes at once (a sparse harmonic model, stiff strings): a view, and chords as a MIDI file
 - [x] Tempo and beats (onset strength, autocorrelation, dynamic programming); to compare with librosa
 - [ ] Spectral editing (select a time-frequency box, attenuate)
 - [ ] libopus fallback, OPFS paging for very long files, touch gestures

@@ -7,6 +7,7 @@
 pub mod beat;
 pub mod inst;
 pub mod modes;
+pub mod notes;
 pub mod pitch;
 pub mod spectrum;
 pub mod subspace;
@@ -27,7 +28,7 @@ pub extern "C" fn a_abi() -> u32 {
     ABI
 }
 /// The version wasm-api.js expects (its `A_ABI`).
-pub const ABI: u32 = 7;
+pub const ABI: u32 = 8;
 
 // ---- a panic's message ----
 // A panic aborts (a wasm trap the page sees as "unreachable code should not be executed", saying nothing of why);

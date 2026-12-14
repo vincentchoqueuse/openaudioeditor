@@ -396,19 +396,25 @@ class Session {
     this.version++;
   };
 
-  // ---- the notes as a MIDI file (pYIN: one voice; midi.js) ----
-  // Of the selection, else the whole sound, as processed; read with the pitch view's settings when there is one,
-  // written at the tempo found (else 120: the times are the same in seconds).
-  exportMidi = async () => {
+  // ---- the notes as a MIDI file (midi.js) ----
+  // Of the selection, else the whole sound, as processed: one voice read by pYIN, or (`chords`) the notes of an
+  // instrument that plays several at once, each as loud as it was found (100 for the loudest, 2 less per dB).
+  // Read with the settings of the view of that kind when there is one; written at the tempo found (else 120: the
+  // times are the same in seconds).
+  exportMidi = async (chords = false) => {
     const f = this.file;
     if (!f?.length) return;
     const [a, b] = f.sel ? [f.sel.a, f.sel.b] : [0, f.length];
-    const r = this.reps.find((x) => x.kind === 'tf' && x.method === 12);
+    const r = this.reps.find((x) => x.kind === 'tf' && x.method === (chords ? 15 : 12));
+    const opts = chords ? { chords: true, notesFloor: r?.notesFloor, notesStiff: r?.notesStiff, chan: r?.chan }
+      : r ? { pitchMin: r.pitchMin, pitchMax: r.pitchMax, pitchFrame: r.pitchFrame, chan: r.chan } : {};
     await this.guard(async () => {
-      const notes = await this.engine.call('notes', [f.pid, a, b, r ? { pitchMin: r.pitchMin, pitchMax: r.pitchMax, pitchFrame: r.pitchFrame, chan: r.chan } : {}]);
-      if (!notes.length) return this.say('No note found: one voice or one instrument at a time is read', 'error');
+      const notes = await this.engine.call('notes', [f.pid, a, b, opts]);
+      if (!notes.length) return this.say(chords ? 'No note found' : 'No note found: one voice or one instrument at a time is read', 'error');
       const name = `${f.name}.mid`.replace(/[^\p{L}\p{N} ._-]/gu, '');
-      download(midiFile(notes.map((n) => ({ start: (n.start - a) / f.rate, end: (n.end - a) / f.rate, midi: n.midi })), { bpm: f.grid?.bpm || 120, name: f.name }), name, 'audio/midi');
+      const top = Math.max(...notes.map((n) => n.level ?? 0));
+      const velocity = (n) => (chords ? Math.max(16, Math.min(127, Math.round(100 + 2 * (n.level - top)))) : undefined);
+      download(midiFile(notes.map((n) => ({ start: (n.start - a) / f.rate, end: (n.end - a) / f.rate, midi: n.midi, velocity: velocity(n) })), { bpm: f.grid?.bpm || 120, name: f.name }), name, 'audio/midi');
       this.say(`Saved ${name} · ${notes.length} note${notes.length > 1 ? 's' : ''}`);
     });
   };

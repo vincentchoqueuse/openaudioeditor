@@ -52,9 +52,9 @@
           const r = await s.engine.call('tile', [pid, Math.floor(start), Math.ceil(start + span), cols, rows, { ...o, fmin: b.fmin, fmax: b.fmax, ver: _ }, lut(shownMap(o.cmap)), o.budget ?? 350]);
           if (id !== req) return;
           const pt = r.pitch;
-          const st = { ...r, px: undefined, lv: undefined, pitch: undefined, wanted: cols, span, rate: file.rate, ...(pt ? { pitchMs: pt.ms, notes: pt.notes?.length, pitchHeavy: pt.tooHeavy, pitchEst: pt.estMs } : {}) };
+          const st = { ...r, px: undefined, lv: undefined, pitch: undefined, wanted: cols, span, rate: file.rate, ...(pt ? { pitchMs: pt.ms, notes: pt.notes?.length, pitchHeavy: pt.tooHeavy, pitchEst: pt.estMs, tuning: pt.tuning } : {}) };
           onstatus?.(st);
-          data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch } : { kind: 'tile', px: r.px, lv: r.lv, cols: r.cols, rows, start, span, nch, pitch: pt?.f0 ? pt : null, floorDb: o.floorDb, topDb: o.topDb };
+          data = r.tooHeavy ? { kind: 'heavy', fullMs: r.fullMs, start, span, nch } : { kind: 'tile', px: r.px, lv: r.lv, cols: r.cols, rows, start, span, nch, pitch: pt?.notes ? pt : null, floorDb: o.floorDb, topDb: o.topDb };
         } else if (md === 'modes') {
           const r = await s.engine.call('modes', [pid, Math.floor(start), Math.ceil(start + span), devW, { ...o, ver: _ }, o.budget ?? 2500]);
           if (id !== req) return;
@@ -140,22 +140,26 @@
   });
 
   // the F0 path over the spectrogram (an outlined line, broken where unvoiced) and, if shown, the notes as bars one
-  // semitone high at their equal-tempered pitch, named when there is room
+  // semitone high at their equal-tempered pitch, named when there is room; with no path (several notes at once)
+  // the notes alone
   function drawPitch(g, p, top, area, W, xOf, o, b) {
     const yOf = (hz) => top + area * (1 - tAt(hz, o.scale, b.fmin, b.fmax));
     const at = (i) => xOf(p.a0 + i * p.hop);
     const font = getComputedStyle(document.documentElement).getPropertyValue('--mono');
-    if (o.notes !== false) {
+    if (o.notes !== false || !p.f0) {
       g.font = `600 ${10.5 * dpr}px ${font}`;
       g.textBaseline = 'middle';
+      // several notes at once: each as opaque as it is loud (from 30 dB under the loudest up)
+      const loud = p.f0 ? 0 : p.notes.reduce((m, n) => Math.max(m, n.level), -Infinity);
       for (const n of p.notes) {
         const hz = 440 * 2 ** ((n.midi - 69) / 12);
         const x0 = at(n.start - 0.5), x1 = at(n.end - 0.5);
         if (x1 < 0 || x0 > W) continue;
         const ya = yOf(hz * 2 ** (0.5 / 12)), yb = yOf(hz * 2 ** (-0.5 / 12));
         const hgt = Math.max(5 * dpr, yb - ya), y = (ya + yb) / 2 - hgt / 2;
-        g.fillStyle = 'rgba(255,255,255,.22)';
-        g.strokeStyle = 'rgba(255,255,255,.85)';
+        const k = p.f0 ? 1 : 0.35 + 0.65 * Math.max(0, Math.min(1, 1 + (n.level - loud) / 30));
+        g.fillStyle = `rgba(255,255,255,${0.26 * k})`;
+        g.strokeStyle = `rgba(255,255,255,${0.9 * k})`;
         g.lineWidth = 1 * dpr;
         g.beginPath(); g.roundRect(x0, y, x1 - x0, hgt, 3 * dpr); g.fill(); g.stroke();
         const name = noteName(hz).split(' ')[0];
@@ -171,7 +175,7 @@
       g.lineJoin = 'round';
       g.beginPath();
       let on = false;
-      for (let i = 0; i < p.f0.length; i++) {
+      for (let i = 0; i < (p.f0?.length ?? 0); i++) {
         const hz = p.f0[i];
         if (!(hz > 0)) { on = false; continue; }
         const x = at(i), y = yOf(hz);

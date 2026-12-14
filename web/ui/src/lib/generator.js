@@ -367,6 +367,38 @@ function signal(t) {
 }
 `,
   },
+  {
+    name: 'Struck chords',
+    desc: 'Four chords of stiff strings, each ringing under the next: several notes at once',
+    seconds: 6.4, rate: 44100, channels: 1,
+    code: `${HEAD}
+// Struck strings: each note a sum of partials at k f0 √(1 + B k²), a little sharp of harmonic (a stiff string),
+// the high ones dying first. Four chords, each ringing under the next: what "Notes, several at once" reads
+const duration = 6.4;
+const rate = 44100;
+const B = 3e-4;                           // the strings' inharmonicity
+const chords = [[48, 55, 64, 67], [45, 52, 60, 64], [41, 53, 57, 60], [43, 50, 59, 62]]; // MIDI: C, Am, F, G
+
+function string(t, note) {                // one string struck at t = 0
+  const f0 = midi(note);
+  let y = 0;
+  for (let k = 1; k <= 16 && k * f0 < 8000; k++) {
+    const f = k * f0 * sqrt(1 + B * k * k);
+    y += sin(TAU * f * t + k) / k * exp(-t * (1.2 + f / 900));
+  }
+  return y * (1 - exp(-t / 0.002));
+}
+
+function signal(t) {
+  let y = 0;
+  for (let i = 0; i < chords.length; i++) {
+    const u = t - 1.6 * i;                // a chord every 1.6 s, damped after 3 s
+    if (u >= 0 && u < 3.1) for (const note of chords[i]) y += string(u, note) * min(1, (3.1 - u) / 0.1);
+  }
+  return 0.12 * y;
+}
+`,
+  },
 ];
 
 // what Code… starts from; what the page opens on

@@ -322,4 +322,29 @@ ed.gc();
   assert.throws(() => an.beats(x, r, { frame: 2000 }), /power of two/);
 }
 
+// a_notes: three plucked strings struck together (A3, C♯4, E4 at 0.25 s), then one alone (D4 at 1.2 s): the four
+// notes, each start within 25 ms, each pitch within 5 cents; whatever else is found is 10 dB under the loudest
+{
+  const r = 44100, x = new Float32Array(2.2 * r), played = [[57, 0.25], [61, 0.25], [64, 0.25], [62, 1.2]];
+  for (const [m, at] of played) {
+    const f0 = 440 * 2 ** ((m - 69) / 12), i0 = Math.round(at * r);
+    for (let k = 1; k <= 24 && k * f0 < 9000; k++) {
+      const a = 0.25 / k, w = (2 * Math.PI * k * f0) / r, tau = (1.2 * r) / (1 + 0.15 * k);
+      for (let i = i0; i < x.length; i++) x[i] += a * Math.exp(-(i - i0) / tau) * Math.sin(w * (i - i0) + k);
+    }
+  }
+  const t = an.multipitch(x, r);
+  assert.ok(Math.abs(t.tuning) < 3 && t.found === t.notes.length && t.frames === 1 + Math.floor(x.length / 1024), `${t.tuning} ct, ${t.frames} frames`);
+  const top = Math.max(...t.notes.map((n) => n.level)), near = (n, [m, at]) => n.midi === m && Math.abs(n.start / r - at) < 0.025;
+  for (const p of played) {
+    const n = t.notes.find((q) => near(q, p));
+    assert.ok(n && Math.abs(n.pitch - p[0]) < 0.05 && n.end > n.start && n.end <= x.length, `note ${p[0]}: ${JSON.stringify(t.notes)}`);
+  }
+  for (const n of t.notes) assert.ok(played.some((p) => near(n, p)) || n.level < top - 10, `not played: ${JSON.stringify(n)}`);
+  assert.deepEqual(an.multipitch(x, r, { cap: 2 }).notes, t.notes.slice(0, 2));
+  assert.deepEqual(an.multipitch(x, r, { lo: 60, hi: 63 }).notes.filter((n) => n.level > top - 10).map((n) => n.midi), [61, 62]);
+  assert.deepEqual(an.multipitch(new Float32Array(r), r).notes, []);
+  assert.throws(() => an.multipitch(x, r, { lo: 90, hi: 60 }), /range/);
+}
+
 console.log(`wasm smoke test ok: ${cat.effects.length} effects, recipe of ${rec.ops.length} ops, editor ${dir}`);

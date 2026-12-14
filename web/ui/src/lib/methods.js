@@ -25,6 +25,7 @@ export const FAMILIES = [
   ]],
   [PITCH_FAMILY, [
     { id: 12, label: 'Pitch and notes (pYIN)', help: 'The fundamental frequency of a monophonic sound (a voice, an instrument) by probabilistic YIN (Mauch & Dixon 2014): YIN\'s difference function gives every candidate period a probability, a hidden Markov model keeps the likeliest path, voiced or not. Drawn over the spectrogram, cut into notes (one semitone held at least 60 ms). Same result as librosa.pyin' },
+    { id: 15, label: 'Notes, several at once', help: 'The notes of an instrument that plays several at once (a piano, a guitar, a harp): the spectrogram is fitted by a sum of notes, each a comb of partials under its own envelope, a stiff string\'s partials a little sharp of harmonic (after Vincent, Bertin & Badeau 2010), few notes preferred. Drawn over the spectrogram. What it may miss: a soft note an octave or a twelfth over a loud one struck with it' },
   ]],
 ];
 
@@ -36,6 +37,9 @@ export const isWv = (m) => m === 6 || m === 7 || m === 13 || m === 14; // the Co
 export const isSpreadKernel = (m) => m === 13 || m === 14;
 export const isHht = (m) => m === 8;
 export const isPitch = (m) => m === 12;
+export const isChords = (m) => m === 15; // several notes at once
+// how far under the loudest note around it a note may start (dB)
+export const NOTE_FLOORS = [-10, -15, -20, -25, -30];
 
 // pYIN's range, as notes (Hz), and its frame (it must hold the lowest note's period)
 const NOTE = (name, midi) => ({ name, hz: 440 * 2 ** ((midi - 69) / 12) });
