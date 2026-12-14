@@ -323,7 +323,7 @@ async function pitchOf(pid, a, b, o, budgetMs) {
   return value;
 }
 
-// ---- tempo and beats (asked once, on a command: no budget, but no more than half an hour) ----
+// ---- tempo and beats, the notes of a stretch (asked once, on a command: no budget, but no more than half an hour) ----
 const LONGEST = 1800; // seconds
 function stretch(pid, a, b, what) {
   const { rate } = projects.get(pid);
@@ -337,6 +337,14 @@ async function beatsOf(pid, a, b) {
   const hop = 2 ** Math.max(4, Math.round(Math.log2(rate * 0.0116))), x = ed.signal(pid, a, b - a, -1);
   const { value: r } = await run('beats', [x, rate, { frame: 4 * hop, hop }], [x.buffer]);
   return { tempo: r.tempo, bpm: r.bpm, beats: Array.from(r.beats, (v) => a + v) };
+}
+// the notes of [a, b) (pYIN: one voice), in frames of the sound: { start, end, midi, pitch }
+async function notesOf(pid, a, b, o = {}) {
+  const rate = stretch(pid, a, b, 'Notes');
+  const fmin = o.pitchMin ?? 65.41, fmax = Math.min(o.pitchMax ?? 2093, rate / 2), frame = o.pitchFrame ?? 2048, hop = frame / 4;
+  const x = ed.signal(pid, a, b - a, o.chan ?? -1);
+  const { value: r } = await run('pyin', [x, rate, { fmin, fmax, frame, hop, minNote: Math.max(3, Math.round((0.06 * rate) / hop)), cap: 65536 }], [x.buffer]);
+  return r.notes.map((n) => ({ start: a + n.start * hop, end: a + n.end * hop, midi: n.midi, pitch: n.pitch }));
 }
 
 // ---- empirical modes ----
@@ -518,6 +526,7 @@ const ops = {
     fill();
   },
   beats: beatsOf,
+  notes: notesOf,
   setLoop: (on) => { if (play) play.loop = on; },
   setMonitor: (pid, which) => { ed.setMonitor(pid, which); rewind(); return ed.info(pid); },
   stop,

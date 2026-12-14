@@ -16,6 +16,7 @@ import { isData, parseData, channelsOf } from './dataimport.js';
 import { dbRef } from './units.js';
 import { COLORS, newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
 import { fmtTime, fmtRate, fmtBpm } from './timefmt.js';
+import { midiFile } from './midi.js';
 import { summary } from './operations.js';
 
 const MIN_SPAN = 32; // frames across the whole width at the deepest zoom
@@ -393,6 +394,23 @@ class Session {
     this.say(`${f.grid.beats.length} markers added`);
     f.grid = null;
     this.version++;
+  };
+
+  // ---- the notes as a MIDI file (pYIN: one voice; midi.js) ----
+  // Of the selection, else the whole sound, as processed; read with the pitch view's settings when there is one,
+  // written at the tempo found (else 120: the times are the same in seconds).
+  exportMidi = async () => {
+    const f = this.file;
+    if (!f?.length) return;
+    const [a, b] = f.sel ? [f.sel.a, f.sel.b] : [0, f.length];
+    const r = this.reps.find((x) => x.kind === 'tf' && x.method === 12);
+    await this.guard(async () => {
+      const notes = await this.engine.call('notes', [f.pid, a, b, r ? { pitchMin: r.pitchMin, pitchMax: r.pitchMax, pitchFrame: r.pitchFrame, chan: r.chan } : {}]);
+      if (!notes.length) return this.say('No note found: one voice or one instrument at a time is read', 'error');
+      const name = `${f.name}.mid`.replace(/[^\p{L}\p{N} ._-]/gu, '');
+      download(midiFile(notes.map((n) => ({ start: (n.start - a) / f.rate, end: (n.end - a) / f.rate, midi: n.midi })), { bpm: f.grid?.bpm || 120, name: f.name }), name, 'audio/midi');
+      this.say(`Saved ${name} · ${notes.length} note${notes.length > 1 ? 's' : ''}`);
+    });
   };
 
   goToMarker = (m) => {

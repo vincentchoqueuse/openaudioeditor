@@ -27,6 +27,7 @@ jobs:
       - run: node web/test_markers.mjs
       - run: node web/test_codeplan.mjs
       - run: node web/test_palette.mjs
+      - run: node web/test_midi.mjs
       - run: node web/test_store.mjs
       - run: node web/test_sw.mjs
       - run: npm --prefix web/ui install && npm --prefix web/ui run build

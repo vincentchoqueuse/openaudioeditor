@@ -11,7 +11,7 @@ WebAssembly, the interface Svelte; nothing is installed and no audio leaves your
   each effect and its parameters; the interface is generated from that description.
 - **See the sound**: waveform down to the samples, Welch spectrum, cepstrum, and time-frequency views from the
   [tfr](tfr/README.md) library: spectrogram, reassigned spectrogram, synchrosqueezing, scalogram, the Cohen class
-  (Wigner-Ville, Choi-Williams, Born-Jordan), the Hilbert-Huang spectrum, pitch and notes (pYIN), tempo and beats; the
+  (Wigner-Ville, Choi-Williams, Born-Jordan), the Hilbert-Huang spectrum, pitch and notes (pYIN, exported as MIDI), tempo and beats; the
   instantaneous amplitude and frequency of one component (Hilbert, Teager-Kaiser).
 - **Sounds from anywhere**: audio files, a video's sound, tables and NumPy arrays, the microphone, or a formula in JavaScript.
 - **Where you left off**: the open sounds, with their edits, effects and markers, are kept in the browser's own

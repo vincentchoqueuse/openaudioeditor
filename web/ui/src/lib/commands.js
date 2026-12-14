@@ -48,6 +48,7 @@ export function commands(s, open) {
     copyWave: { label: 'Copy the image of the waveform', menu: 'Copy the waveform', icon: 'copy', run: () => s.copyImage('wave'), disabled: noFile },
     copyView: { label: 'Copy the image of the view shown', menu: 'Copy the view shown', icon: 'copy', run: () => s.copyImage('view'), disabled: noFile || !s.activeRep },
     markerT: { label: 'Marker at the cursor, or the selection as an interval', icon: 'marker', kbd: 'M', run: () => s.addMarker('time'), disabled: noFile },
+    midi: { label: 'Export the notes as MIDI (.mid): one voice, read by pYIN', menu: 'Notes (.mid)', icon: 'download', run: s.exportMidi, disabled: noFile },
     beats: { label: 'Detect the tempo and the beats', icon: 'mtime', run: s.detectBeats, disabled: noFile },
     exportMarkers: { label: 'Export the markers (JSON)', menu: 'Markers (.json)', icon: 'download', run: s.exportMarkers, disabled: !s.file?.markers?.length },
     markers: { label: 'Markers (the panel on the right)', icon: 'marker', kbd: 'K', run: () => (s.stage = 'markers') },

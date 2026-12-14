@@ -31,7 +31,7 @@
     { heading: 'Images' },
     m(c.imageWave), m(c.imageView), m(c.copyWave), m(c.copyView),
     '-',
-    m(c.exportMarkers),
+    m(c.exportMarkers), m(c.midi),
     m(c.recipe),
   ]);
   const hold = $derived(s.meter.hold);

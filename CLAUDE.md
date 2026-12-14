@@ -109,6 +109,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
 │   ├── test_palette.mjs        # palette.js on the real catalog: words and values, an effect's values, times, ranking
+│   ├── test_midi.mjs           # midi.js: a file written and read back — tempo, keys, times, order, what is left out
 │   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
 │   ├── test_sw.mjs             # sw.js on a cache in memory: a build cached whole, served from it, the old one removed
 │   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
@@ -138,6 +139,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │               ├── markers.js          # the markers as data: kinds, names, words, JSON both ways, rates
 │               ├── codeplan.js         # the Code view's JSON checked and planned (what changes)
 │               ├── palette.js          # what the palette reads in what is typed: words, values, ranking
+│               ├── midi.js             # notes written as a Standard MIDI File (the Export menu's Notes)
 │               ├── theme.svelte.js, prefs.js, keys.js, icons.js, timefmt.js (times, rates,
 │               │   channels, frequencies as they read, and typed: parseFreq), draw.js (canvases,
 │               │   envelopes, marker lines / spans / tags), fields.js (Enter commits), colormap.js,
@@ -453,6 +455,9 @@ just check      # everything that must pass before handing back:
   (pYIN), the worker's own like 8: a spectrogram tile (the rep's window settings) plus `a_pyin` on the visible
   range (kept until it changes, its work estimated as frames × pitch states and declined past twice the budget),
   drawn by `Waveform.drawPitch` (the F0 path outlined, the notes as one-semitone bars, named).
+- **Notes as MIDI** (`lib/midi.js`, Export → Notes (.mid), `session.exportMidi`): the notes pYIN finds in the
+  selection, else the whole sound (the worker's `notes`: no budget, half an hour at most; the pitch view's settings
+  when there is one), written as a format-0 file at the tempo found (else 120: the seconds are the same). One voice.
 - **Tempo and beats** (`tfr::beat`, `analysis/src/beat.rs`, the Markers tab's **Tempo**, the palette's Detect the
   tempo and the beats; Ellis, J. New Music Research 2007, with librosa's choices): the onset strength (a 128-band
   mel spectrogram in dB, its rise from one frame to the next, the median over the bands; frames of about 46 ms
@@ -466,7 +471,7 @@ just check      # everything that must pass before handing back:
   edited. Tested on click tracks (tempo to 0.5 %, each beat within two hops of a click); **not yet compared with
   librosa** in `tfr/validation` (the next row to add there).
 - **Next for notes**: Basic Pitch (Spotify's polyphonic network, Apache-2.0), inference rewritten in Rust and checked
-  against the Python package; a piano roll and a MIDI export.
+  against the Python package; a piano roll.
 - **Spectral editing** (`engine/src/dsp/spectral.rs`, the **Spectral edit** effect): S, or the lasso button of a
   time-frequency tab, arms the lasso; a shape drawn on the view (simplified by Ramer-Douglas-Peucker to at most 24
   vertices, kept as (seconds, Hz) in hidden parameters `n`, `t1`/`f1` … `t24`/`f24`) waits in `session.shape` with a
@@ -1101,7 +1106,7 @@ key, a gear — never on screen by default.
 - [ ] CQT, other Cohen kernels, zeros
 - [x] Cross-validation of every tfr method against Python references (71 checks, REPORT.md)
 - [ ] Side-by-side comparison of two representations; Python bindings (PyO3) for tfr
-- [x] Silence removal (the Remove silences effect), F0 detection (pYIN)
+- [x] Silence removal (the Remove silences effect), F0 detection (pYIN) and its notes as a MIDI file
 - [x] Tempo and beats (onset strength, autocorrelation, dynamic programming); to compare with librosa
 - [ ] Spectral editing (select a time-frequency box, attenuate)
 - [ ] libopus fallback, OPFS paging for very long files, touch gestures
