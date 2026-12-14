@@ -211,6 +211,26 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.equal(readReps(null), null);
 }
 
+// the kinds of view to add (reps.js VIEW_KINDS, the palette's Add a view): every method once, each makes a view,
+// each with its family, a line on it and an icon
+{
+  const { VIEW_KINDS, newRep, repName } = await import('./ui/src/lib/reps.js');
+  const { METHODS } = await import('./ui/src/lib/methods.js');
+  assert.equal(new Set(VIEW_KINDS.map((v) => v.type)).size, VIEW_KINDS.length, 'each kind once');
+  assert.equal(new Set(VIEW_KINDS.map((v) => v.label)).size, VIEW_KINDS.length, 'each name once');
+  for (const m of Object.values(METHODS)) assert.ok(VIEW_KINDS.some((v) => v.type === m.id && v.label === m.label), `method ${m.id}`);
+  for (const type of ['modes', 'inst', 'spectrum', 'cepstrum']) assert.ok(VIEW_KINDS.some((v) => v.type === type), type);
+  for (const v of VIEW_KINDS) {
+    assert.ok(v.family && v.help && v.icon, `${v.label}: family, help, icon`);
+    const r = newRep(v.type);
+    assert.ok(r.kind === (typeof v.type === 'number' ? 'tf' : v.type) && repName(r), `${v.label} makes a view`);
+    if (r.kind === 'tf') assert.equal(r.method, v.type);
+  }
+  // a family's kinds follow each other (the palette writes a family's name once)
+  const fams = VIEW_KINDS.map((v) => v.family).filter((x, i, a) => x !== a[i - 1]);
+  assert.equal(new Set(fams).size, fams.length, 'families in one run each');
+}
+
 // the Instantaneous view (reps.js): made with its defaults, remembered, summed up in a line
 {
   const { newRep, readReps, repName, repSummary, INST_DEFAULTS, VIEWS_REV } = await import('./ui/src/lib/reps.js');

@@ -42,7 +42,7 @@
 {#if f}
   <section class="is">
     <div class="addrow">
-      <button class="addfx" onclick={() => s.openPalette('effect')} title="Find an effect by typing a few letters of its name (A)">
+      <button class="addmain" onclick={() => s.openPalette('effect')} title="Find an effect by typing a few letters of its name (A)">
         <Icon name="plus" size={14} /><span>Add effect</span><kbd>A</kbd>
       </button>
       <p class="scope" title="An effect added applies to the selection, else to the whole sound. Hold B to hear the original.">{f.sel ? `On the selection (${t(f.sel.b - f.sel.a)})` : 'On the whole sound'}</p>
@@ -145,12 +145,6 @@
 {/if}
 
 <style>
-  .addrow { padding: 12px 12px 6px 12px; }
-  .addfx { width: 100%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 12px; border-radius: 9px;
-    background: var(--accent); color: var(--on-accent, #fff); font-size: 13px; font-weight: 600; }
-  .addfx:hover { filter: brightness(1.08); }
-  .addfx span { flex: 1; text-align: left; }
-  .addfx kbd { padding: 0 6px; border-radius: 4px; font: inherit; font-size: 11px; font-weight: 500; background: rgba(255, 255, 255, .2); }
   .scope { margin: 7px 2px 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
   .noise { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; font-size: 12px; }
   .noise .lab { width: 84px; flex: none; padding-top: 4px; color: var(--muted); }

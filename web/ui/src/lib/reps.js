@@ -107,18 +107,21 @@ export function repSummary(r, rate, nch = 1) {
   return [`${r.win} · ${ms(r.win, rate)}`, win, SCALES.find((x) => x.id === r.scale)?.label?.toLowerCase(), chanName(r, nch)].filter(Boolean).join(' · ');
 }
 
-// the "Add" menu: the time-frequency methods by family (the modes' lanes with the Hilbert-Huang spectrum), then the rest
-export const addItems = (add) => [
+// every kind of view that can be added, in the order they are offered (the palette's "Add a view"): the
+// time-frequency methods by family (the modes' lanes with the Hilbert-Huang spectrum), then the rest.
+// { type (what newRep takes), label, family, help (one line), icon }
+export const VIEW_KINDS = [
   ...FAMILIES.flatMap(([family, ms]) => [
-    { heading: family },
-    ...(family === EMD_FAMILY ? [{ label: 'Intrinsic mode functions', run: () => add('modes') }] : []),
-    ...ms.map((m) => ({ label: m.label, run: () => add(m.id) })),
+    ...(family === EMD_FAMILY ? [{ type: 'modes', label: 'Intrinsic mode functions', family, icon: 'modes',
+      help: 'The sound taken apart into its empirical modes (EMD, EEMD, CEEMDAN): one lane per mode, each with its mean frequency and share of the energy' }] : []),
+    ...ms.map((m) => ({ type: m.id, label: m.label, family, help: m.help, icon: isHht(m.id) ? 'modes' : 'analyse' })),
   ]),
-  { heading: 'One component' },
-  { label: 'Instantaneous amplitude and frequency', run: () => add('inst') },
-  { heading: 'Fourier' },
-  { label: 'Spectrum', run: () => add('spectrum') },
-  { label: 'Cepstrum', run: () => add('cepstrum') },
+  { type: 'inst', label: 'Instantaneous amplitude and frequency', family: 'One component', icon: 'modes',
+    help: 'One component demodulated, the whole sound or a band: its envelope and its frequency along time (Hilbert, Teager-Kaiser)' },
+  { type: 'spectrum', label: 'Spectrum', family: 'Fourier', icon: 'eq',
+    help: 'The Welch-averaged spectrum of the whole sound, the selection or intervals: its peaks in Hz and notes, optionally its lines (MUSIC, ESPRIT)' },
+  { type: 'cepstrum', label: 'Cepstrum', family: 'Fourier', icon: 'eq',
+    help: 'IFFT(ln|X|) of the same spectrum: a period reads as a peak, named with its F0 and note' },
 ];
 
 export { LENGTHS };

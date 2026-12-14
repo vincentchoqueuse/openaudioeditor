@@ -3,14 +3,15 @@
      one of the synthetic data or an open file, and the commands of commands.js (edit, play, export, theme…). Each word typed is
      found anywhere, better at a word's start; a value typed after a name sets it (`gain -3`, `low cut 80`, `go 1:23`,
      `select 10 20`: palette.js reads them); ↑ ↓ move, Enter runs, Escape closes. With nothing typed, the effects used
-     last come first. `scope` ('effect' | 'view') keeps one kind (the selection bar's "Effect…"). -->
+     last come first. `scope` keeps one kind: 'effect' (the Effects tab's Add effect, the selection bar's "Effect…"),
+     or 'view' (the View tab's Add a view: the kinds of view to add, under their families while nothing is typed, each
+     with a line on what it is). -->
 <script>
   import { session as s } from './session.svelte.js';
-  import { METHODS } from './methods.js';
   import { commands } from './commands.js';
   import { FORMULAS } from './generator.js';
   import Icon from './Icon.svelte';
-  import { repName, repIcon } from './reps.js';
+  import { repName, repIcon, VIEW_KINDS } from './reps.js';
   import { rank, effectArgs, timeArg } from './palette.js';
   import { fmtTime } from './timefmt.js';
 
@@ -36,10 +37,10 @@
     // the crop: done first, before every effect (its card at the top of the stack)
     items.push({ group: 'effect', icon: 'selrange', label: 'Crop', hint: f?.sel ? 'To the selection' : 'Keep a part of the file', run: s.addCrop, disabled: !f || f.gen != null });
     for (const r of s.reps) items.push({ group: 'view', icon: repIcon(r), label: `Show ${repName(r)}`, hint: 'Representation', run: () => s.showRep(r.id), disabled: !f });
-    for (const m of Object.values(METHODS)) items.push({ group: 'view', icon: 'analyse', label: `Add ${m.label}`, hint: 'Representation', run: () => s.addRep(m.id) });
-    items.push({ group: 'view', icon: 'eq', label: 'Add Spectrum', hint: 'Representation', run: () => s.addRep('spectrum') });
-    items.push({ group: 'view', icon: 'modes', label: 'Add Instantaneous amplitude and frequency', hint: 'Representation', run: () => s.addRep('inst') });
-    if (scope) return items.filter((x) => x.group === scope);
+    // every kind of view, to add: alone (Add a view), named as it is, with a line on it; among the rest, "Add …"
+    for (const v of VIEW_KINDS) items.push({ group: 'view', add: true, icon: v.icon, family: v.family, more: v.family, run: () => s.addRep(v.type),
+      ...(scope === 'view' ? { label: v.label, hint: v.help } : { label: `Add ${v.label}`, hint: 'Add a view' }) });
+    if (scope) return items.filter((x) => x.group === scope && (scope !== 'view' || x.add));
     const c = commands(s, onopen), group = (g, list) => list.map((x) => ({ ...x, group: g }));
     // a time typed after `go`, two after `select`; picked with none, the word is written for the times to follow
     const at = (a) => (f ? timeArg(a, f.rate, s.unit) : null), t = (fr) => fmtTime(fr, f.rate, s.unit);
@@ -61,6 +62,7 @@
   });
 
   const shown = $derived(rank(all, q, s.recentFx.map((id) => s.effects.find((e) => e.id === id)?.name)));
+  const heads = $derived(scope === 'view' && !q.trim()); // the views under their families, while nothing is typed
   $effect(() => { q; sel = 0; });
   $effect(() => { input?.focus(); });
   $effect(() => { list?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); });
@@ -84,16 +86,17 @@
   <div class="palette" role="dialog" aria-label="Command palette">
     <div class="pin">
       <Icon name="search" size={15} />
-      <input bind:this={input} bind:value={q} onkeydown={key} placeholder={scope === 'effect' ? `Add an effect ${f?.sel ? 'on the selection' : 'on the whole sound'}…` : 'Type a command, an effect, a view, a file…'}
+      <input bind:this={input} bind:value={q} onkeydown={key} placeholder={scope === 'effect' ? `Add an effect ${f?.sel ? 'on the selection' : 'on the whole sound'}…` : scope === 'view' ? 'Add a view under the waveform…' : 'Type a command, an effect, a view, a file…'}
              aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palette-list" autocomplete="off" spellcheck="false" />
       <kbd>esc</kbd>
     </div>
     <div class="plist" id="palette-list" role="listbox" bind:this={list}>
       {#each shown as it, i}
+        {#if heads && it.family !== shown[i - 1]?.family}<p class="phead">{it.family}</p>{/if}
         <button role="option" aria-selected={i === sel} class:on={i === sel} class:off={it.disabled} onpointermove={() => (sel = i)} onclick={() => run(it)}>
           <span class="pic"><Icon name={it.icon} size={13} /></span>
           <span class="plabel">{it.label}</span>
-          <span class="phint">{it.hint ?? GROUP[it.group]}</span>
+          <span class="phint" title={it.hint}>{it.hint ?? GROUP[it.group]}</span>
           {#if it.kbd}<kbd>{it.kbd}</kbd>{/if}
         </button>
       {:else}
@@ -117,5 +120,7 @@
   .plabel { flex: none; max-width: 55%; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .phint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   kbd { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 10.5px; color: var(--muted); background: var(--bg); }
+  .phead { margin: 0; padding: 9px 10px 3px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .phead:first-child { padding-top: 4px; }
   .none { margin: 14px; color: var(--muted); }
 </style>

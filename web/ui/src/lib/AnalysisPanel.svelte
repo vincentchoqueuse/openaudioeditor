@@ -1,13 +1,12 @@
 <!-- AnalysisPanel.svelte — the views' settings in the panel on the right (V, or a representation's gear), as a Figma section: the representations stacked in
      the middle (reps.js), in their order, one item each: folded, its kind, name and settings in one row; up, down and
      − (remove it) on hover; unfolded, its settings, live (or by a click on its head in the middle). Add a view, on
-     top as the Effects tab's Add effect, adds one at the bottom: any time-frequency method, the empirical modes, the spectrum (with its subspace lines:
+     top as the Effects tab's Add effect (the palette, the views only: reps.js VIEW_KINDS), adds one at the bottom: any time-frequency method, the empirical modes, the spectrum (with its subspace lines:
      MUSIC, root-MUSIC, ESPRIT), the cepstrum. The spectrum's and the cepstrum's settings open on a drawing of their
      frames (SpectrumFrames), then what they share (FramesSettings). -->
 <script>
   import { session as s } from './session.svelte.js';
   import Icon from './Icon.svelte';
-  import Menu from './Menu.svelte';
   import Seg from './Seg.svelte';
   import AnalysisSettings from './AnalysisSettings.svelte';
   import SubspaceSettings from './SubspaceSettings.svelte';
@@ -16,16 +15,17 @@
   import InstSettings from './InstSettings.svelte';
   import { spectrumScopes, QMAXES } from './reps.js';
   import { dbRef, dbRefLong } from './units.js';
-  import { repName, repIcon, repSummary, addItems, LINE_METHODS } from './reps.js';
+  import { repName, repIcon, repSummary, LINE_METHODS } from './reps.js';
 
   const f = $derived(s.file);
   const rate = $derived(f?.rate ?? 44100);
-  const add = addItems((type) => s.addRep(type));
 </script>
 
 <section class="is">
-  <div class="addview">
-    <Menu label="Add a view" icon="plus" items={add} title="Add a view under the others: a time-frequency method, the modes, a spectrum…" />
+  <div class="addrow">
+    <button class="addmain" onclick={() => s.openPalette('view')} title="Add a view under the others: find it by typing a few letters of its name">
+      <Icon name="plus" size={14} /><span>Add a view</span>
+    </button>
   </div>
   <header class="is-head">
     <span class="grow">Under the waveform</span>
@@ -90,11 +90,5 @@
 </section>
 
 <style>
-  /* as the Effects tab's Add effect: the one large action of the tab */
-  .addview { padding: 12px 12px 2px; }
-  .addview :global(.opener) { width: 100%; height: 36px; gap: 8px; padding: 0 12px; border: 0; border-radius: 9px;
-    background: var(--accent); color: var(--on-accent, #fff); font-size: 13px; font-weight: 600; }
-  .addview :global(.opener:hover) { filter: brightness(1.08); }
-  .addview :global(.opener .caret) { margin-left: auto; color: inherit; opacity: .75; }
   .scope { margin-top: 6px; font-size: 11px; }
 </style>

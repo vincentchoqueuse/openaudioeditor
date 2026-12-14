@@ -72,6 +72,12 @@ assert.ok(!got.some((x) => x.label === 'Go to interview.wav'), 'what takes no va
 assert.equal(rank(items, 'go')[0].label, 'Go to a time…', 'no value: the item as it is');
 assert.deepEqual(rank(items, '-3'), [], 'a value alone names nothing');
 assert.deepEqual(rank(items, 'zzz'), []);
+// words that find an item though they are not shown (a view's family)
+{
+  const views = [{ label: 'Scalogram', hint: '|CWT|²', more: 'Wavelets (CWT)' }, { label: 'Spectrogram', hint: '|STFT|²', more: 'Fourier (STFT)' }];
+  assert.deepEqual(rank(views, 'wavelet').map((x) => x.label), ['Scalogram']);
+  assert.deepEqual(rank(views, 'gram').map((x) => x.label), ['Scalogram', 'Spectrogram']);
+}
 // the recent first among equal matches, the latest before the others
 const two = effects.filter((e) => e.name.toLowerCase().includes('cut')).map((e) => e.name);
 assert.ok(two.length >= 2, 'two effects with "cut" in their names');

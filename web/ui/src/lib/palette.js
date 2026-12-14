@@ -16,10 +16,10 @@ export function splitQuery(q) {
   return { words, name: words.slice(0, n), args: words.slice(n) };
 }
 
-// a match: every word found in the label (or its hint), better at a word's start; null: no match. What cannot be
-// done now comes last.
+// a match: every word found in the label (or its hint, or `more`: words that find it though they are not shown, a
+// view's family), better at a word's start; null: no match. What cannot be done now comes last.
 export function score(it, words) {
-  const label = it.label.toLowerCase(), hay = `${label} ${(it.hint ?? '').toLowerCase()}`;
+  const label = it.label.toLowerCase(), hay = `${label} ${(it.hint ?? '').toLowerCase()} ${(it.more ?? '').toLowerCase()}`;
   let sc = it.disabled ? -50 : 0;
   for (const w of words) {
     const i = hay.indexOf(w);
