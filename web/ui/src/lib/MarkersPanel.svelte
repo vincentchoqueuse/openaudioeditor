@@ -110,7 +110,7 @@
       {/if}
     </header>
     <div class="row tempo">
-      <span class="mono grow" class:muted={!f.grid}>{f.grid ? `${fmtBpm(f.grid.bpm)} · ${f.grid.beats.length} beats` : 'Not detected'}</span>
+      <span class="mono grow" class:muted={!f.grid} title={f.grid ? `${f.grid.beats.length - (f.grid.lead ?? 0) - (f.grid.tail ?? 0)} beats found; the grid continued to both ends at their spacing (${f.grid.lead ?? 0} before, ${f.grid.tail ?? 0} after, drawn fainter)` : ''}>{f.grid ? `${fmtBpm(f.grid.bpm)} · ${f.grid.beats.length} beats` : 'Not detected'}</span>
       <button class="addb" class:primary={!f.grid} onclick={s.detectBeats}
         title="The tempo and the beats of {f.sel ? 'the selection' : 'the whole sound'} (onset strength, then dynamic programming): drawn on the views; Alt + ← → goes from one to the next">Detect</button>
     </div>

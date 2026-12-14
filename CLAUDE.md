@@ -108,7 +108,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_dyn_curve.mjs      # the compressor's and limiter's drawn curve (dyncurve.js) against the engine
 │   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data, errors, links
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
-│   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates
+│   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates, the beats as a grid
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
 │   ├── test_palette.mjs        # palette.js on the real catalog: words and values, an effect's values, times, ranking
 │   ├── test_midi.mjs           # midi.js: a file written and read back — tempo, keys, times, order, what is left out
@@ -514,7 +514,11 @@ just check      # everything that must pass before handing back:
   weighted by a log-normal prior around 120 BPM: of a period and its multiples, the nearest to the prior wins, so
   clicks at 180 read 90), the beats (dynamic programming, tightness 100, weak ones at both ends dropped). On the
   selection, else the whole sound as processed (the worker's `beats`, half an hour at most). The result is the
-  sound's grid, `file.grid = { bpm, beats }` (seconds; the tempo shown is 60 over the beats' mean spacing): faint
+  sound's grid, `file.grid = { bpm, beats, lead, tail }` (seconds; the tempo shown is 60 over the beats' mean
+  spacing). **The grid covers the whole stretch analysed** (`markers.js` `beatGrid`): the tracker leaves out the
+  weak beats at both ends (a quiet start, a last chord that rings, a first beat at the very start, which no rise
+  announces), so the beats go on from the first found back to the start and from the last on to the end, at the
+  spacing found there (the median of three intervals); `lead` and `tail` count those added, drawn fainter. Faint
   lines on the time views while they are 5 px apart, stops of Alt + ← →, kept with the sound; **as markers** turns
   them into numbered time markers (to move, name, export). As markers, they stay where they are when the sound is
   edited. Tested on click tracks (tempo to 0.5 %, each beat within two hops of a click); **not yet compared with

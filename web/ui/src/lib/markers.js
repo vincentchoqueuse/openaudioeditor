@@ -1,6 +1,7 @@
 // markers.js — the markers of a sound, as data (no state, no page): their kinds, how a new one is named and
 // coloured, how they read in words, the JSON they export to and are read back from (checked), which interval an
-// effect's part is, which survive a change of rate, and where the cursor stops when it jumps (stopsOf). The session (session.svelte.js) keeps them per sound and
+// effect's part is, which survive a change of rate, where the cursor stops when it jumps (stopsOf), and the beats
+// found continued into a grid over the whole stretch (beatGrid). The session (session.svelte.js) keeps them per sound and
 // says what happened; MarkersPanel, Waveform and Spectrum show them. Tested by web/test_markers.mjs.
 //
 // A marker: { id, kind, at, to?, name, color }. kind: 'time' (at, s), 'range' (at → to, s: an interval of time)
@@ -28,6 +29,24 @@ export function newMarker(markers, id, kind, at, to = null, name = null) {
   if (isPair(kind) && !(to > at)) throw new Error('An interval needs its end after its start');
   const rank = markers.filter((m) => m.kind === kind).length + 1;
   return { id, kind, at, ...(isPair(kind) ? { to } : {}), name: name ?? `${PREFIX[kind]}${rank}`, color: COLORS[markers.length % COLORS.length] };
+}
+
+// The beats found (seconds, rising) continued into a grid over the stretch analysed [start, end): a beat tracker
+// leaves out the weak beats at both ends (a quiet start, a last chord that rings, a first beat at the very start,
+// which no rise announces), so the grid goes on from the first beat back to the start and from the last on to the
+// end, at the spacing found there (the median of the three intervals at that end). A beat that would fall just
+// before the start (a tenth of a beat at most) is the start; none is put at the end itself. → { beats (all of
+// them), lead, tail (how many were added before and after: drawn fainter, they were not heard) }.
+export function beatGrid(beats, start, end) {
+  if (!(beats?.length >= 2)) return { beats: [...(beats ?? [])], lead: 0, tail: 0 };
+  const period = (xs) => {
+    const d = xs.slice(1).map((t, i) => t - xs[i]).sort((a, b) => a - b);
+    return d[d.length >> 1];
+  };
+  const before = [], after = [], p0 = period(beats.slice(0, 4)), p1 = period(beats.slice(-4));
+  if (p0 > 0) for (let t = beats[0] - p0; t >= start - p0 / 10 && before.length < 1e5; t -= p0) before.unshift(Math.max(start, t));
+  if (p1 > 0) for (let t = beats[beats.length - 1] + p1; t < end && after.length < 1e5; t += p1) after.push(t);
+  return { beats: [...before, ...beats, ...after], lead: before.length, tail: after.length };
 }
 
 // where the cursor stops when it jumps along the sound (frames, in order, once each): its start, its end, every

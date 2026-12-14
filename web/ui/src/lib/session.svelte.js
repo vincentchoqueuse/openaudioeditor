@@ -15,7 +15,7 @@ import { figure } from './figure.js';
 import { planCode, effectValues } from './codeplan.js';
 import { isData, parseData, channelsOf } from './dataimport.js';
 import { dbRef } from './units.js';
-import { COLORS, newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop } from './markers.js';
+import { COLORS, newMarker, markerText, sameSpan, rangeAt, markerData, markersDoc, readMarkers, markersAtRate, isPair, readValue, stopsOf, nextStop, beatGrid } from './markers.js';
 import { fmtTime, fmtRate, fmtBpm } from './timefmt.js';
 import { midiFile } from './midi.js';
 import { summary } from './operations.js';
@@ -376,9 +376,10 @@ class Session {
     const [a, b] = f.sel ? [f.sel.a, f.sel.b] : [0, f.length];
     await this.guard(async () => {
       const r = await this.engine.call('beats', [f.pid, a, b]);
-      f.grid = r.beats.length < 2 ? null : { bpm: r.bpm, beats: r.beats.map((x) => x / f.rate) };
+      // the grid covers the stretch analysed: the beats found, continued to both of its ends (beatGrid)
+      f.grid = r.beats.length < 2 ? null : { bpm: r.bpm, ...beatGrid(r.beats.map((x) => x / f.rate), a / f.rate, b / f.rate) };
       this.version++;
-      this.say(f.grid ? `${fmtBpm(r.bpm)} · ${r.beats.length} beats` : 'No steady beat found');
+      this.say(f.grid ? `${fmtBpm(r.bpm)} · ${f.grid.beats.length} beats` : 'No steady beat found');
     });
   };
   clearBeats = () => {

@@ -2,7 +2,7 @@
 // the JSON written and read back (ms, bad entries left out), the interval an effect's part is, a change of rate.
 // Run: node web/test_markers.mjs
 import assert from 'node:assert/strict';
-import { KINDS, COLORS, isTime, isPair, newMarker, markerText, sameSpan, rangeAt, markersDoc, markerData, readMarkers, markersAtRate, valueText, readValue, stopsOf, nextStop } from './ui/src/lib/markers.js';
+import { KINDS, COLORS, isTime, isPair, newMarker, markerText, sameSpan, rangeAt, markersDoc, markerData, readMarkers, markersAtRate, valueText, readValue, stopsOf, nextStop, beatGrid } from './ui/src/lib/markers.js';
 import { hitMarker, startDrag, dragTo } from './ui/src/lib/markertools.js';
 
 let id = 1;
@@ -99,4 +99,24 @@ assert.equal(nextStop(stops, 0, -1), 0);
 assert.deepEqual(stopsOf(null, 48000, 100), [0, 100]);
 assert.deepEqual(stopsOf([{ kind: 'time', at: 1 }], 1000, 2000, [0.5, 1, 1.5, 3]), [0, 500, 1000, 1500, 2000], 'the beats are stops too');
 
-console.log('markers ok: names, colours, words, JSON both ways, intervals, rates, fields, handles, whole moves, where the cursor stops');
+// the beats found, continued into a grid over the stretch: four chords every 1.6 s, the first at 0 not found
+{
+  const near = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
+  let g = beatGrid([1.6, 3.2, 4.8], 0, 6.4);
+  assert.ok(near(g.beats, [0, 1.6, 3.2, 4.8]) && g.lead === 1 && g.tail === 0, JSON.stringify(g)); // none at the end itself
+  // a quiet start and end: the grid goes on both ways at the spacing found at each end, inside the stretch only
+  g = beatGrid([2, 2.5, 3, 3.5, 4.1, 4.7], 0.9, 6);
+  assert.ok(near(g.beats, [1, 1.5, 2, 2.5, 3, 3.5, 4.1, 4.7, 5.3, 5.9]) && g.lead === 2 && g.tail === 2, JSON.stringify(g));
+  // a first beat that would fall just before the start (a tenth of a beat at most) is the start; further, none
+  assert.ok(near(beatGrid([0.49, 0.99, 1.49], 0, 1.6).beats, [0, 0.49, 0.99, 1.49]));
+  assert.ok(near(beatGrid([0.4, 0.9, 1.4], 0, 1.6).beats, [0.4, 0.9, 1.4]));
+  // a selection: the grid stays within it
+  g = beatGrid([10.5, 11, 11.5], 10, 12);
+  assert.ok(near(g.beats, [10, 10.5, 11, 11.5]) && g.lead === 1 && g.tail === 0, JSON.stringify(g));
+  // one odd interval does not set the spacing (the median); fewer than two beats: as they are
+  assert.ok(near(beatGrid([1, 1.5, 2.4, 2.9], 0, 3).beats, [0, 0.5, 1, 1.5, 2.4, 2.9]));
+  assert.deepEqual(beatGrid([1], 0, 3), { beats: [1], lead: 0, tail: 0 });
+  assert.deepEqual(beatGrid(null, 0, 3), { beats: [], lead: 0, tail: 0 });
+}
+
+console.log('markers ok: names, colours, words, JSON both ways, intervals, rates, fields, handles, whole moves, where the cursor stops, the beats as a grid');

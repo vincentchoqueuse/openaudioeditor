@@ -520,13 +520,15 @@
       }
     }
 
-    // the beats found (session.detectBeats): faint lines, while they are far enough apart to be told
+    // the beats (session.detectBeats): faint lines, while they are far enough apart to be told; those the grid was
+    // continued with, before the first found and after the last, fainter still
     const grid = file.grid;
     if (mode !== 'modes' && grid?.beats?.length > 1 && xOf((60 / grid.bpm) * file.rate) - xOf(0) >= 5 * dpr) {
       g.fillStyle = col('--text');
-      g.globalAlpha = 0.3;
-      for (const t of grid.beats) {
+      const lead = grid.lead ?? 0, last = grid.beats.length - (grid.tail ?? 0);
+      for (const [i, t] of grid.beats.entries()) {
         const x = Math.round(xOf(t * file.rate));
+        g.globalAlpha = i < lead || i >= last ? 0.16 : 0.3;
         if (x >= 0 && x <= W) g.fillRect(x, top, dpr, area);
       }
       g.globalAlpha = 1;
