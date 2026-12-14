@@ -14,6 +14,7 @@ the browser (WebAssembly, about 20 KB gzipped with the viewer's ABI) and, later,
 | `emd`       | empirical mode decomposition (EMD, EEMD, CEEMDAN), analytic signal, Hilbert-Huang spectrum      |
 | `pitch`     | F0 by pYIN (librosa's, to the bit) and the notes it holds                                         |
 | `beat`      | tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming          |
+| `multipitch`| several notes at once (a piano, a guitar): a sparse harmonic model of the spectrogram, stiff strings |
 | `subspace`  | high-resolution lines: MUSIC pseudospectrum, root-MUSIC, TLS-ESPRIT, the order by MDL / AIC; a sound's lines band by band |
 | `linalg`    | small dense linear algebra: symmetric eigen-decomposition, eigenvalues, polynomial roots, LU, QR |
 | `cost`      | the pre-diagnosis: estimated operations of a tile, before computing it                         |
@@ -111,6 +112,21 @@ let rs = reassigned_spectrogram(&mut s, &x, 16, Reassign::LevenbergMarquardt { m
   (35.92 octaves/s), 1 % voicing switches, Viterbi with transitions under 1e-4 pruned. Same F0 path, voicing and
   probabilities as librosa (1e-15), twice as fast. `notes`: voiced runs cut where the rounded semitone changes for
   at least n frames (vibrato and scoops stay in the note), named from their median pitch.
+- **Several notes at once** (`multipitch`): the notes of a harmonic or nearly harmonic instrument where they
+  sound together. The spectrogram (Hann frames of about 93 ms, magnitudes pooled in bands 0.15 ERB wide) is fitted
+  by a sum of notes, V(f, t) ≈ Σ_p h_p(t) w_p(f), each w_p a comb of partials at k f_p √(1 + B_p k²) (a stiff
+  string: Fletcher, JASA 1964) under an envelope set at a few partials and interpolated (Vincent, Bertin & Badeau,
+  IEEE TASLP 2010), plus a few smooth bumps for what has no partials. Minimized: the β-divergence (β = 1/2) plus
+  λ Σ √h, which prefers few notes, by multiplicative updates (Févotte & Idier, Neural Computation 2011). Two
+  fits: every note of the range, harmonic; then the notes heard, each at its own (f_p, B_p) (`stiffness`: the
+  comb that collects most of the note's spectrum, in frames four times as long). `tuning` gives the instrument's
+  distance from A4 = 440 Hz. A note starts where its h_p passes a floor under the loudest note around it, its
+  start read where the bands of its partials rise most; it must lead a third of its spectrum, else it is another
+  note's partial. Tested on struck strings (`signals::string`): the notes of a chord and their starts (25 ms),
+  the tuning (3 cents), B (25 %), an octave, a key struck twice, the same notes 40 dB quieter, silence, noise.
+  Measured by `examples/multipitch.rs` on notes that are known (found: the same key within 50 ms): precision
+  0.80 and recall 0.90 on struck strings, 0.88 and 0.94 on a sampled piano; it may take a soft note an octave or
+  a twelfth over a loud one for its partial. Not in `validation/` (no reference implementation of this method).
 - **Tempo and beats** (`beat`; Ellis, J. New Music Research 36, 2007), with librosa's `beat_track` choices (ISC):
   `onset_strength` (a Slaney mel bank of 128 bands over a periodic-Hann STFT, frames centred on t·hop; power in dB
   floored 80 dB under the peak; the rise from the frame before, half-wave rectified, its median over the bands;

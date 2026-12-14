@@ -13,6 +13,7 @@
 //! | [`emd`]     | empirical mode decomposition (EMD, EEMD, CEEMDAN) and the Hilbert spectrum of its modes     |
 //! | [`demod`]   | instantaneous amplitude and frequency of one component: analytic signal, Teager-Kaiser (DESA-1) |
 //! | [`pitch`]   | F0 by pYIN (probabilistic YIN, Viterbi-smoothed) and the notes it holds                       |
+//! | [`multipitch`]| several notes at once (a piano, a guitar): a harmonic non-negative model, the strings' inharmonicity fitted |
 //! | [`beat`]    | tempo and beats: onset strength, tempo by autocorrelation, beats by dynamic programming      |
 //! | [`subspace`]| high-resolution lines: MUSIC pseudospectrum, root-MUSIC, ESPRIT, the order by MDL / AIC   |
 //! | [`tile`]    | any of them on a screen-sized [`grid`], for viewers; [`cost`] predicts the work beforehand  |
@@ -43,6 +44,7 @@ pub mod fft;
 pub mod grid;
 pub mod linalg;
 pub mod measures;
+pub mod multipitch;
 pub mod pitch;
 pub mod reassign;
 pub mod signals;
