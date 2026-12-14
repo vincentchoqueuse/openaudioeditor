@@ -759,9 +759,12 @@ key, a gear — never on screen by default.
     sound); first the **Crop** (`CropCard`), there for every sound from a file (done first, before
     every effect; Add effect → Crop: to the selection): its start and end typed, the selection or
     the whole file in one click. Its ends are shown by the **Start and End flags on the waveform**:
-    a tab in the ruler, a line down the view. They are not dragged: the crop is set by a command only
-    (Crop to the selection, a bound typed, the whole file again; one undo step each), and the view then
-    shows what is kept (`setCrop`). The time views show the sound and,
+    a tab in the ruler, a line down the view. **The tab is a handle** (26 px wide, wider than its drawing): dragged,
+    the flag follows the pointer over the file, its time in a chip and the part that would go veiled; the crop is set
+    when it is let go (`setCrop(a, b, true)`: the effects done again once, one undo step, the view left where it is
+    on the file; 10 ms kept at least). A crop set by a command (Crop to the selection, a bound typed, the whole file
+    again; one undo step each) shows what is kept instead.
+    The time views show the sound and,
     beside it, greyed, the parts of the file the crop leaves out (`session.extent`: the view runs from
     −head to length + tail, in the sound's frames; the waveform draws them from `basePeaks(a, b)`, the
     analyses compute only the sound); Fit shows the whole file. The **`Overview`** above only

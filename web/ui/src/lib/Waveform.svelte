@@ -6,7 +6,7 @@
      and the playhead. Drag selects (its edges can be dragged), Shift+click extends, a click sets the cursor; the
      wheel scrolls, Ctrl / ⌘ + wheel (or a pinch) zooms around the pointer. The help line reads the pointer.
      Beyond the sound's ends, the parts of the file the crop leaves out, greyed (the file as opened, on the waveform);
-     with `crop`, the crop's ends as two flags in the ruler (Start and End): they show the crop, set by a command.
+     with `crop`, the crop's ends as two flags in the ruler (Start and End), each dragged to move that end of the crop (set on release: one undo step).
      Props: mode ('wave', or 'spectro' / 'modes' / 'inst' with opts: a representation's settings), height (CSS), ruler,
      onstatus (what a tile cost), hint (the help line; else the reading floats over the corner), crop (the flags). -->
 <script>
@@ -97,10 +97,37 @@
     return () => { live = false; };
   });
 
-  // the crop's flags: where the sound kept starts and ends (the sound's frames). They only show the crop: it is set
-  // by a command (Crop to the selection, the Crop card), never by dragging them
+  // the crop's flags: where the sound kept starts and ends (the sound's frames). Each is dragged by its tab in the
+  // ruler: the flag follows the pointer over the file (the part that would go veiled), and the crop is set when it is
+  // let go (session.setCrop: the effects done again once, one undo step); the view stays where it is on the file
   const canCrop = $derived(crop && f && f.gen == null);
-  const flagFr = (which) => (which ? f.length : 0);
+  let cdrag = $state(null); // { which, fr } while a flag is dragged: where it is, in the sound's frames
+  const flagFr = (which) => (cdrag?.which === which ? cdrag.fr : which ? f.length : 0);
+  const flagTime = (fr) => { const e = s.extent(f); return fmtTime(Math.round((f.crop?.[0] ?? 0) + fr * e.k), f.rate, s.unit); }; // on the file
+  function flagAt(e, which) {
+    const { lo, hi } = s.extent(f), least = Math.min(f.length / 2, Math.max(16, f.rate * 0.01)); // 10 ms kept at least
+    return which ? Math.max(least, Math.min(hi, rawAt(e))) : Math.max(lo, Math.min(f.length - least, rawAt(e)));
+  }
+  function flagDown(e, which) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cdrag = { which, fr: which ? f.length : 0, x0: e.clientX, moved: false };
+  }
+  function flagMove(e) {
+    if (!cdrag) return;
+    if (!cdrag.moved && Math.abs(e.clientX - cdrag.x0) < 3) return;
+    cdrag.moved = true;
+    cdrag.fr = flagAt(e, cdrag.which);
+  }
+  function flagUp() {
+    const d = cdrag;
+    cdrag = null;
+    if (!d?.moved) return;
+    const full = f.full ?? f.length, [a, b] = f.crop ?? [0, full], at = Math.max(0, Math.min(full, Math.round(a + d.fr * s.extent(f).k)));
+    if (at !== (d.which ? b : a)) s.setCrop(d.which ? a : at, d.which ? at : b, true);
+  }
 
   // ---- drawing ----
   $effect(() => {
@@ -860,11 +887,19 @@
     {#each [0, 1] as which (which)}
       {@const x = edgeX(flagFr(which))}
       {#if x >= -12 && x <= pw + 12}
-        <div class="cflag" class:end={which} style="left:{x}px">
-          <span class="tab" style="height:{RULER}px" title="Crop {which ? 'end' : 'start'}: set by Crop to the selection, or typed in the Crop card"></span>
+        <div class="cflag" class:end={which} class:on={cdrag?.which === which} style="left:{x}px">
+          <span class="tab" style="height:{RULER}px" role="slider" tabindex="-1" aria-label="Crop {which ? 'end' : 'start'}" aria-valuetext={flagTime(flagFr(which))}
+                title="Crop {which ? 'end' : 'start'}: drag to move it" onpointerdown={(e) => flagDown(e, which)} onpointermove={flagMove} onpointerup={flagUp}
+                onpointercancel={() => (cdrag = null)}><i></i></span>
+          {#if cdrag?.which === which && cdrag.moved}<span class="ctime mono" style="top:{RULER + 6}px">{flagTime(cdrag.fr)}</span>{/if}
         </div>
       {/if}
     {/each}
+    {#if cdrag?.moved && (cdrag.which ? cdrag.fr < f.length : cdrag.fr > 0)}
+      {@const x0 = Math.max(0, edgeX(cdrag.which ? cdrag.fr : 0))}
+      {@const x1 = Math.min(pw, edgeX(cdrag.which ? f.length : cdrag.fr))}
+      <div class="cveil" style="left:{x0}px;width:{Math.max(0, x1 - x0)}px;top:{RULER}px"></div>
+    {/if}
   {/if}
   {#if ctx}<ContextMenu {...ctx} onclose={() => (ctx = null)} />{/if}
   {#if s.monitorLabel}<span class="monchip" style="top:{RULER + 6}px">{s.monitorLabel}</span>{/if}
@@ -899,11 +934,18 @@
   .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: turn .8s linear infinite; }
   @keyframes turn { to { transform: rotate(360deg); } }
   .gutter { position: absolute; right: 0; bottom: 0; }
-  /* the crop's flags: a line down the view, a tab in the ruler (pointing into the part kept); not dragged */
+  /* the crop's flags: a line down the view, a tab in the ruler (pointing into the part kept), which is the handle:
+     wider than its drawing (the <i>), so it is easy to take */
   .cflag { position: absolute; top: 0; bottom: 0; width: 0; z-index: 3; pointer-events: none; }
   .cflag::before { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--text); opacity: .8; }
-  .cflag .tab { position: absolute; top: 0; left: -1px; width: 13px; pointer-events: auto; cursor: default;
-    background: var(--text); clip-path: polygon(0 0, 100% 0, 100% 45%, 0 100%); }
-  .cflag.end .tab { left: auto; right: -1px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 45%); }
+  .cflag .tab { position: absolute; top: 0; left: -7px; width: 26px; pointer-events: auto; cursor: ew-resize; touch-action: none; }
+  .cflag.end .tab { left: auto; right: -7px; }
+  .cflag .tab i { position: absolute; top: 0; bottom: 0; left: 6px; width: 13px; background: var(--text); clip-path: polygon(0 0, 100% 0, 100% 45%, 0 100%); }
+  .cflag.end .tab i { left: auto; right: 6px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 45%); }
+  .cflag .tab:hover i, .cflag.on .tab i { background: var(--accent); }
+  .cflag.on::before { background: var(--accent); opacity: 1; }
+  .ctime { position: absolute; left: 6px; padding: 2px 6px; border-radius: 5px; font-size: 10.5px; white-space: nowrap; background: var(--accent); color: var(--on-accent, #fff); }
+  .cflag.end .ctime { left: auto; right: 6px; }
+  .cveil { position: absolute; bottom: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--bg) 62%, transparent); }
   .readout { min-height: 1.5em; margin: 0; padding: 6px 14px 8px; border-top: 1px solid var(--line); }
 </style>

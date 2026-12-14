@@ -1138,13 +1138,17 @@ class Session {
   // the part of the file as opened that the processing starts from, [a, b) in its frames: one undo step. Set by a
   // command only (Crop to the selection, a bound typed in the card, the whole file again), never by a drag on the
   // view; the view then shows what is kept.
-  setCrop = (a, b) => {
+  // `keep` (a flag dragged on the waveform): the view stays where it is on the file, instead of showing what is kept
+  setCrop = (a, b, keep = false) => {
     const f = this.file;
     if (!f || !(a < b)) return;
+    const e = this.extent(f), at = (f.crop?.[0] ?? 0) + f.view.start * e.k, span = f.view.span * e.k; // the view, in the file's frames
     f.crop = [a, b];
     this.#change('crop', false, async (f, checkpoint) => {
       this.refresh(await this.engine.call('setCrop', [f.pid, f.crop[0], f.crop[1], checkpoint]));
-      this.setView(0, f.length);
+      const k = this.extent(f).k;
+      if (keep) this.setView((at - f.crop[0]) / k, span / k);
+      else this.setView(0, f.length);
       f.sel = null;
       f.cursor = 0;
     }, true, true);
