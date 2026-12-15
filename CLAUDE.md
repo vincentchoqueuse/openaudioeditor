@@ -952,7 +952,7 @@ key, a gear — never on screen by default.
   what is drawn: the levels, the window and its resolution, the columns
   at this zoom (one per pixel: the time between them follows the zoom; reduced by the budget is
   said), the frequency range. The Spectrum says its unit on its axis and in its readings, offers
-  **Levels: Power or Density** (dB/Hz: the power less 10·log10(2 · ENBW in Hz)); its values are
+  **Levels: Power or Density** (dB/Hz: the power less 10·log10(2 · ENBW in Hz)); and **Axis: Linear or Log** (`opts.scale`, log at first; linear starts at 0 Hz, where the harmonics of a periodic sound are evenly apart); its values are
   `scipy.signal.welch`'s (checked to 2e-6 dB; no detrending, whole frames only). No code is
   shown in the panels (Python / MATLAB equivalents were tried and removed: they cluttered). A wrong setting is said: a window longer
   than the sound.
@@ -981,7 +981,8 @@ key, a gear — never on screen by default.
   and brings all back (`fitY`). The waveform draws the samples as a line while a pixel holds
   fewer than 4 of them, and joins each column of peaks to the one before (no gaps). The
   Spectrum zooms on its own: Ctrl/⌘ + wheel in frequency (then the wheel moves along), Alt +
-  wheel in level, a double-click shows all.
+  wheel in level, a double-click shows all. Its frequency zoom is in its axis's own coordinates
+  (`freqscale.zoomAxis`: octaves on a log axis, hertz on a linear one).
 - **Compare and loop** (as Lightroom's before / after): hold **B** (or the **Before** button of
   the editor card's head) to hear and see the sound with no effect; **Alt-click an effect's
   power switch** to hear and see it alone (Escape or Alt-click again ends it). A chip over the

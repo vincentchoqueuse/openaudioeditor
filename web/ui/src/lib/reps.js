@@ -21,8 +21,9 @@ export const INST_DEFAULTS = Object.freeze({ demod: 0, lo: 0, hi: 0, scale: 0, c
 export const DEMODS = [{ id: 0, label: 'Hilbert', title: 'The analytic signal (Gabor 1946): its modulus and its phase\'s slope. Global, robust to noise' },
   { id: 1, label: 'Teager-Kaiser', title: 'The energy operator and its separation algorithm DESA-1 (Maragos, Kaiser & Quatieri 1993): five samples at a time, follows fast modulations, squares the noise' }];
 export const MODES_DEFAULTS = Object.freeze({ ...EMD_DEFAULTS, budget: EMD_BUDGET, chan: -1 });
-// lines: the high-resolution analysis drawn over the spectrum ('off', 'rootmusic' or 'esprit'), with its model
-export const SPECTRUM_DEFAULTS = Object.freeze({ n: 8192, window: 0, overlap: 0.5, density: false, scope: 'whole', ranges: [], chan: -1, lines: 'off', subM: 64, order: 'mdl', sines: 8 });
+// lines: the high-resolution analysis drawn over the spectrum ('off', 'rootmusic' or 'esprit'), with its model;
+// scale: its frequency axis, 0 linear (from 0 Hz: harmonics evenly apart), 1 log
+export const SPECTRUM_DEFAULTS = Object.freeze({ n: 8192, window: 0, overlap: 0.5, density: false, scale: 1, scope: 'whole', ranges: [], chan: -1, lines: 'off', subM: 64, order: 'mdl', sines: 8 });
 // the cepstrum: frames as the spectrum's (its Welch average), shown up to qmax ms of quefrency
 export const CEPSTRUM_DEFAULTS = Object.freeze({ n: 4096, window: 0, overlap: 0.5, scope: 'whole', ranges: [], chan: -1, qmax: 25 });
 export const QMAXES = [{ id: 10, label: '10 ms' }, { id: 25, label: '25 ms' }, { id: 50, label: '50 ms' }, { id: 100, label: '100 ms' }];

@@ -129,7 +129,32 @@ const npy = (descr, shape, data, fortran = false) => {
   assert.deepEqual([...Array(12).keys()].filter(isBlackKey), [1, 3, 6, 8, 10]);
   assert.ok(isBlackKey(61) && !isBlackKey(60) && isBlackKey(-2));
   // a view's own range is its axis (freqscale.bounds), under Nyquist, and the band zoomed into within it
-  const { bounds } = await import('./ui/src/lib/freqscale.js');
+  const { bounds, zoomAxis, tAt } = await import('./ui/src/lib/freqscale.js');
+  // an axis zoomed (the Spectrum's, linear or log): by 2 around its middle, a linear one shows its middle half, a
+  // log one its middle decades; the frequency under the pointer stays under it (1e-9 of the view); moved along, it
+  // keeps its width in the scale's coordinates and stops at the ends; zoomed out past the whole: null; never
+  // narrower than `least` of the axis
+  {
+    const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+    const lin = zoomAxis(0, 0, 20000, [0, 20000], { factor: 0.5, tx: 0.5 });
+    assert.ok(near(lin[0], 5000) && near(lin[1], 15000), `${lin}`);
+    const log = zoomAxis(1, 20, 20000, [20, 20000], { factor: 0.5, tx: 0.5 });
+    assert.ok(near(log[0], 20 * 10 ** 0.75) && near(log[1], 20 * 10 ** 2.25), `${log}`);
+    for (const [scale, fmin] of [[0, 0], [1, 20]]) {
+      const cur = [1000, 4000], tx = 0.3, at = scale ? 1000 * 4 ** tx : 1000 + 3000 * tx;
+      const z = zoomAxis(scale, fmin, 20000, cur, { factor: 0.4, tx });
+      assert.ok(Math.abs(tAt(at, scale, ...z) - tx) < 1e-9, `scale ${scale}: the pointer's frequency moved`);
+      const moved = zoomAxis(scale, fmin, 20000, cur, { dt: 0.5 });
+      const width = (v) => tAt(v[1], scale, fmin, 20000) - tAt(v[0], scale, fmin, 20000);
+      assert.ok(near(width(moved), width(cur)) && near(moved[0], scale ? 2000 : 2500), `scale ${scale}: moved to ${moved}`);
+      const end = zoomAxis(scale, fmin, 20000, cur, { dt: 100 });
+      assert.ok(near(end[1], 20000) && near(width(end), width(cur)), `scale ${scale}: at the end ${end}`);
+      const start = zoomAxis(scale, fmin, 20000, cur, { dt: -100 });
+      assert.ok(near(start[0], fmin) && near(width(start), width(cur)), `scale ${scale}: at the start ${start}`);
+      assert.equal(zoomAxis(scale, fmin, 20000, cur, { factor: 1000, tx }), null);
+      assert.ok(near(width(zoomAxis(scale, fmin, 20000, cur, { factor: 1e-6, tx, least: 0.01 })), 0.01));
+    }
+  }
   assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 2000] }, 44100), { fmin: 100, fmax: 2000 });
   assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 9000] }, 8000), { fmin: 100, fmax: 4000 });
   assert.deepEqual(bounds({ scale: 1, win: 2048, range: [100, 2000] }, 44100, [50, 400]), { fmin: 100, fmax: 400 });

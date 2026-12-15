@@ -29,6 +29,20 @@ export function zoomBand(o, rate, band, factor, at) {
   return [freqAt(a, o.scale, whole.fmin, whole.fmax), freqAt(a + span, o.scale, whole.fmin, whole.fmax)];
 }
 
+// the stretch [lo, hi] shown of an axis from fmin to fmax after a zoom by `factor` (< 1: in) around the place tx
+// (0 to 1) of what is shown, or, with no factor, moved along by `dt` of what is shown; in the scale's own
+// coordinates, never narrower than `least` of the axis nor past its ends; null when it is the whole axis again
+export function zoomAxis(scale, fmin, fmax, cur, { factor = null, tx = 0.5, dt = 0, least = 0.004 } = {}) {
+  let a = tAt(cur[0], scale, fmin, fmax), b = tAt(cur[1], scale, fmin, fmax);
+  if (factor != null) {
+    const c = a + tx * (b - a), span = Math.min(1, Math.max(Math.min(least, b - a), (b - a) * factor));
+    a = c - tx * span; b = a + span;
+  } else { const d = dt * (b - a); a += d; b += d; }
+  if (a < 0) { b -= a; a = 0; }
+  if (b > 1) { a = Math.max(0, a - (b - 1)); b = 1; }
+  return b - a >= 1 - 1e-9 ? null : [freqAt(a, scale, fmin, fmax), freqAt(b, scale, fmin, fmax)];
+}
+
 export function freqAt(t, scale, fmin, fmax) {
   if (scale === 0) return fmin + t * (fmax - fmin);
   if (scale === 2) return imel(mel(fmin) + t * (mel(fmax) - mel(fmin)));

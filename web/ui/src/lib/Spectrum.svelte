@@ -1,7 +1,7 @@
 <!-- Spectrum.svelte — the Fourier spectrum as processed, of what its settings say (opts.scope): the whole sound
      (at first); the selection; or interval markers (ranges: one curve each, in its colour,
      named in a legend, to compare them on the same axes). A Welch average (analysis.wasm, frame and window from the
-     settings) on a log frequency axis, read by hovering (every curve's level), with the strongest peaks of the
+     settings) on a log or linear frequency axis (opts.scale), read by hovering (every curve's level), with the strongest peaks of the
      first curve named in Hz and notes underneath (how its frames are laid is drawn in its settings). With lines on (opts.lines: root-MUSIC or ESPRIT), the
      subspace model of the analysed part's centre is drawn over it: the MUSIC pseudospectrum (dashed, its peak at the
      strongest line's level) and each line as a marker: a line down the plot at its frequency, a dot at its level.
@@ -11,7 +11,7 @@
 <script>
   import { session as s } from './session.svelte.js';
   import { noteName, fmtFreq } from './timefmt.js';
-  import { fmtFreqTick, freqTicks } from './freqscale.js';
+  import { fmtFreqTick, freqTicks, tAt, freqAt, zoomAxis } from './freqscale.js';
   import { densityOffset, dbRef, dbRefLong } from './units.js';
   import { spectrumScopes } from './reps.js';
   import { DPR, prepare, markSpan, markTag, tagSize } from './draw.js';
@@ -74,9 +74,12 @@
   // the zoom: the frequencies shown (Ctrl/⌘ + wheel, around the pointer; the wheel then moves along) and the levels
   // (Alt + wheel); a double-click shows all again. Not remembered: a look, not a setting.
   let fv = $state(null), dv = $state(null); // [lo, hi] Hz, [top, floor] dB; null: all
-  const fr = (fmax) => fv ?? [FMIN, fmax];
-  const xOf = (fq, fmax) => { const [lo, hi] = fr(fmax); return Math.log(fq / lo) / Math.log(hi / lo); };
-  const fqAt = (t, fmax) => { const [lo, hi] = fr(fmax); return lo * (hi / lo) ** t; };
+  // the axis: log from FMIN, or linear from 0 Hz (opts.scale, as the time-frequency views'); another one starts whole
+  const scale = $derived(opts.scale ?? 1), LO = $derived(scale === 0 ? 0 : FMIN);
+  $effect(() => { void scale; fv = null; });
+  const fr = (fmax) => fv ?? [LO, fmax];
+  const xOf = (fq, fmax) => tAt(fq, scale, ...fr(fmax));
+  const fqAt = (t, fmax) => freqAt(t, scale, ...fr(fmax));
   function wheel(e) {
     if (!f) return;
     const fmax = f.rate / 2, r = canvas.getBoundingClientRect(), tx = (e.clientX - r.left) / r.width;
@@ -88,18 +91,10 @@
       dv = span >= TOP - FLOOR ? null : [at + (t0 - at) * (span / (t0 - f0)), at - (at - f0) * (span / (t0 - f0))];
     } else if (e.ctrlKey || e.metaKey || fv) {
       e.preventDefault();
-      const [lo, hi] = fr(fmax), L = Math.log(FMIN), R = Math.log(fmax);
-      let a = Math.log(lo), b = Math.log(hi);
-      if (e.ctrlKey || e.metaKey) {
-        const c = a + tx * (b - a), span = Math.min(R - L, Math.max(Math.log(1.05), (b - a) * k));
-        a = c - tx * span; b = a + span;
-      } else { // moved along, in proportion to what is shown
-        const dx = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / r.width * (b - a);
-        a += dx; b += dx;
-      }
-      if (a < L) { b += L - a; a = L; }
-      if (b > R) { a -= b - R; b = R; }
-      fv = b - a >= R - L - 1e-9 ? null : [Math.exp(Math.max(L, a)), Math.exp(b)];
+      // no narrower than 5 % in frequency on a log axis, than ten bins on a linear one
+      const least = scale === 0 ? (10 * f.rate) / n / fmax : Math.log(1.05) / Math.log(fmax / FMIN);
+      fv = zoomAxis(scale, LO, fmax, fr(fmax), e.ctrlKey || e.metaKey ? { factor: k, tx, least }
+        : { dt: (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / r.width }); // moved along, in proportion to what is shown
     }
   }
   $effect(() => { const el = canvas; if (!el) return; el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel); });
@@ -118,14 +113,14 @@
   });
 
   $effect(() => {
-    const sp = spec, file = f, width = w, hv = hover, _h = H, _z = [fv, dv], _o = off, _c = curves, _mk = f?.markers?.map((m) => `${m.kind}${m.at}${m.to}${m.name}${m.color}`).join() + s.markerFocus;
+    const sp = spec, file = f, width = w, hv = hover, _h = H, _z = [fv, dv, scale], _o = off, _c = curves, _mk = f?.markers?.map((m) => `${m.kind}${m.at}${m.to}${m.name}${m.color}`).join() + s.markerFocus;
     if (!canvas || !sp || !file || !width || !H) return;
     const { g, W, H: Hh, col } = prepare(canvas, width, H), B = 20 * dpr;
     g.fillStyle = col('--surface'); g.fillRect(0, 0, W, Hh);
     const fmax = file.rate / 2, [dTop, dFloor] = dv ?? [TOP, FLOOR], y = (db) => ((dTop - db) / (dTop - dFloor)) * (Hh - B);
     const [flo, fhi] = fr(fmax);
     g.font = `${10.5 * dpr}px ${col('--mono')}`;
-    for (const fq of freqTicks(1, flo, fhi)) {
+    for (const fq of freqTicks(scale, flo, fhi)) {
       const x = xOf(fq, fmax) * W;
       g.fillStyle = col('--faint'); g.fillRect(x, 0, 1, Hh - B);
       const lab = fmtFreqTick(fq);
@@ -153,7 +148,7 @@
     for (const cv of curves.length && curves[0].x.length === sp.x.length ? curves : [{ x: sp.x }]) {
       g.strokeStyle = cv.color ?? col('--accent'); g.lineWidth = 1.4 * dpr; g.beginPath();
       let started = false;
-      for (let k = 1; k < cv.x.length; k++) {
+      for (let k = scale === 0 ? 0 : 1; k < cv.x.length; k++) { // 0 Hz has no place on a log axis
         const fq = (k * file.rate) / sp.n;
         if (fq < flo * 0.98 || fq > fhi * 1.02) { if (started && fq > fhi) break; continue; }
         const px = xOf(fq, fmax) * W, py = Math.min(Hh - B, y(D(cv.x[k])));

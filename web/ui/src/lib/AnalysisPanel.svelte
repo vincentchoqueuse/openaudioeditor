@@ -14,6 +14,7 @@
   import FramesSettings from './FramesSettings.svelte';
   import InstSettings from './InstSettings.svelte';
   import { spectrumScopes, QMAXES } from './reps.js';
+  import { SCALES } from './freqscale.js';
   import { dbRef, dbRefLong } from './units.js';
   import { repName, repIcon, repSummary, LINE_METHODS } from './reps.js';
 
@@ -68,6 +69,10 @@
               <div class="param" title="Welch average of overlapping frames, no detrending, in {f ? dbRef(f) : 'dBFS'}{r.density ? '/Hz' : ''}. Power: a sinusoid of amplitude A reads 20·log10(A), whatever the frame (noise reads lower the longer the frame). Density: power per hertz, for noise (a level that does not depend on the frame; sinusoids then read higher the longer the frame)">
                 <span class="label">Levels</span>
                 <div class="cell"><Seg wide items={[{ id: false, label: 'Power' }, { id: true, label: 'Density' }]} value={!!r.density} onpick={(id) => (r.density = id)} label="Levels" /></div>
+              </div>
+              <div class="param" title="The frequency axis. Linear, from 0 Hz: the harmonics of a periodic sound are evenly apart. Log: an octave is the same width everywhere, as the ear hears">
+                <span class="label">Axis</span>
+                <div class="cell"><Seg wide items={SCALES.slice(0, 2)} value={r.scale ?? 1} onpick={(id) => (r.scale = id)} label="Frequency axis" /></div>
               </div>
             </div>
             <h3 class="sub">Lines (high resolution)</h3>
