@@ -6,7 +6,7 @@
 use crate::dsp::biquad::{run_all, Biquad, Kind};
 use crate::dsp::denoise::Denoise;
 use crate::dsp::dynamics::{self, Compressor};
-use crate::dsp::{design, fade, gain, loudness, normalize, silence, stereo};
+use crate::dsp::{decimate, design, fade, gain, loudness, normalize, silence, stereo};
 use crate::json::Json;
 use tfr::emd::{Emd, Stop};
 
@@ -477,6 +477,23 @@ pub const EFFECTS: &[Effect] = &[
         ],
     },
     Effect {
+        id: "decimate",
+        name: "Decimate",
+        icon: "decimate",
+        key: "",
+        help: "Keeps one sample in several, with no filter before it: undersampling, by hand. What lies over half the new rate folds back under it (aliasing); a High cut or a Filter added before it, under that half, is the anti-aliasing filter. The sound keeps its rate and its length. To change its rate for good: Source, Resample.",
+        params: &[
+            slider("factor", "Factor", 2.0, 32.0, 4.0, 1.0, "", "One sample in this many is kept: the rate becomes the sound's divided by it, and what is over half of that folds back."),
+            choice(
+                "rebuild",
+                "Between",
+                &["Sinc", "Hold", "Zeros"],
+                0.0,
+                "What stands for the samples left out. Sinc: the ideal interpolation, what the sound is at the lower rate. Hold: each sample kept until the next, a staircase. Zeros: the samples alone, whose spectrum repeats every new rate, each line lower by the factor.",
+            ),
+        ],
+    },
+    Effect {
         id: "invert",
         name: "Invert",
         icon: "invert",
@@ -764,6 +781,11 @@ pub fn apply_with(index: usize, chans: &mut [Vec<f32>], p: &[f32], rate: u32, ct
             }
         }
         "invert" => chans.iter_mut().flatten().for_each(|v| *v = -*v),
+        "decimate" => decimate::apply(
+            chans,
+            p[0].round().max(1.0) as usize,
+            decimate::Rebuild::from_u32(p[1] as u32),
+        ),
         "reverse" => chans.iter_mut().for_each(|c| c.reverse()),
         "silence" => chans.iter_mut().flatten().for_each(|v| *v = 0.0),
         "silences" => {

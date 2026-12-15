@@ -67,7 +67,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │       ├── peaks.rs            # min/max peak pyramid for waveform display
 │       ├── effects.rs          # THE CATALOG: every processing, its parameters, `apply`
 │       ├── json.rs             # minimal JSON writer (catalog, info, recipe)
-│       ├── dsp/                # gain.rs, fade.rs, normalize.rs, resample.rs, silence.rs (the silences found and shortened)…
+│       ├── dsp/                # gain.rs, fade.rs, normalize.rs, resample.rs, decimate.rs (one sample kept in m, unfiltered), silence.rs (the silences found and shortened)…
 │       │   └── design/         # filter design (IIR, FIR, minimum orders, SOS, zero-phase): Filter effect
 │       ├── decode/wav.rs       # native WAV import (PCM 8/16/24/32, float 32/64, extensible)
 │       └── encode/             # wav.rs (TPDF dither), ogg.rs (Ogg Opus muxer, RFC 7845)
@@ -364,7 +364,7 @@ just check      # everything that must pass before handing back:
   truth for every processing. Each effect has `id`, `name`, `icon`, `key`, `help` and its
   `params` (`id`, `name`, `min`, `max`, `default`, `step`, `unit`, `labels`, `log` (a
   logarithmic slider: frequencies, times, ratios), `help`).
-  - Today (24): gain, fade in / out, normalize (peak), **denoise** (spectral: STFT √Hann 43 ms, 75 % overlap; noise per bin from the quietest tenth of
+  - Today (25): gain, fade in / out, normalize (peak), **denoise** (spectral: STFT √Hann 43 ms, 75 % overlap; noise per bin from the quietest tenth of
     the range, by minimum statistics over ±0.75 s, or — the classic way — from a noise sample: parts marked
     with **Learn noise** (selection bar, or the card's button) as range markers (see Markers), up to 4, kept in seconds in hidden parameters
     s1/e1 … s4/e4 (`Param.hidden`: set by a tool, never a control), their audio read from the sound before the
@@ -379,7 +379,11 @@ just check      # everything that must pass before handing back:
     knee, attack / release, makeup), **limiter** (look-ahead, never past its ceiling), **stereo**
     (keep both, left or right on both, swap, mono, side on both; then the width, mid / side, and
     the balance; a mono sound left as it is), **filter** (designed from a template, below),
-    **empirical modes**, remove DC, invert, reverse, silence, **remove silences** (`dsp/silence.rs`: a silence is a
+    **empirical modes**, remove DC, **decimate** (`dsp/decimate.rs`: undersampling by hand — one sample kept in 2 to 32,
+    with no filter before it, so what is over half the new rate folds back; the sound keeps its rate and length, the
+    samples left out rebuilt by a Blackman-windowed sinc over 32 kept samples each side (what the sound is at the
+    lower rate), held, or left at zero (the spectrum repeats); the anti-aliasing filter is a High cut or a Filter
+    added before it, and its power switch shows the lesson; Source → Resample is the proper change of rate), invert, reverse, silence, **remove silences** (`dsp/silence.rs`: a silence is a
     stretch where no channel reaches the threshold, −40 dBFS at first, for 0.5 s or more; each is cut down to the
     pause asked for, 0.2 s at first and 10 ms at least, half from each side, joined by a 5 ms crossfade taken inside
     the silence, so the sound around it comes back to the sample; one at the very start or end keeps the side that

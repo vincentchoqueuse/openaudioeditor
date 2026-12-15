@@ -272,6 +272,34 @@ ed.gc();
   ed.projectClose(sp);
 }
 
+// Decimate: undersampling by hand, and the anti-aliasing filter as the effect before it. 1 kHz (0.25) and 9 kHz
+// (0.5) at 48 kHz, one sample kept in 4 (new rate 12 kHz): alone, the 9 kHz tone is heard at 12 − 9 = 3 kHz at its
+// own amplitude and no longer at 9 kHz (1e-3); with a High cut at 2 kHz, 24 dB/oct, before it, what is left at
+// 3 kHz is the filter's leak (0.5 / 4.5⁴: under 2e-3) and the 1 kHz tone is as the filter leaves it (1e-3); with
+// zeros between the samples, the tone is at 9 and 3 kHz, each at a quarter (1e-3)
+{
+  const r = 48000, n = r, x = Float32Array.from({ length: n }, (_, i) => 0.25 * Math.sin((2 * Math.PI * 1000 * i) / r) + 0.5 * Math.sin((2 * Math.PI * 9000 * i) / r));
+  const dp = ed.projectNew(r, 1);
+  ed.load(dp, ed.sourcePcm(r, [x]));
+  const amp = (hz) => {
+    const y = ed.render(dp, 12000, 24000, 1);
+    let re = 0, im = 0;
+    for (let i = 0; i < 24000; i++) { const a = (2 * Math.PI * hz * i) / r; re += y[i] * Math.cos(a); im += y[i] * Math.sin(a); }
+    return Math.hypot(re, im) / 12000;
+  };
+  const dec = cat.effects.find((e) => e.id === 'decimate');
+  assert.deepEqual(dec.params.map((q) => [q.id, q.default]), [['factor', 4], ['rebuild', 0]]);
+  ed.effect(dp, 0, n, 'lowpass', [2000, 1]);
+  ed.effect(dp, 0, n, 'decimate', [4, 0]);
+  assert.equal(ed.len(dp), n);
+  assert.ok(amp(3000) < 2e-3 && Math.abs(amp(1000) - 0.25 / Math.sqrt(1 + 0.5 ** 8)) < 1e-3, `filtered first: ${amp(3000)} at 3 kHz, ${amp(1000)} at 1 kHz`);
+  ed.setEffect(dp, 0, 0, n, false, [2000, 1], true); // the filter off: it folds back
+  assert.ok(Math.abs(amp(3000) - 0.5) < 1e-3 && amp(9000) < 1e-3 && Math.abs(amp(1000) - 0.25) < 1e-3, `alone: ${amp(3000)} at 3 kHz, ${amp(9000)} at 9 kHz`);
+  ed.setEffect(dp, 1, 0, n, true, [4, 2], true);
+  assert.ok(Math.abs(amp(3000) - 0.125) < 1e-3 && Math.abs(amp(9000) - 0.125) < 1e-3, `zeros: ${amp(3000)} at 3 kHz, ${amp(9000)} at 9 kHz`);
+  ed.projectClose(dp);
+}
+
 // a_subspace: the partials of a low note at an audio rate (8 of 110 Hz at 44.1 kHz, 1/k), which a model of the whole
 // band at once (d = 1) misses, are found band by band (d = 8) to 0.1 Hz and 0.1 dB by both methods; ESPRIT reads a
 // decay; the stretch fitted and the decimation come back

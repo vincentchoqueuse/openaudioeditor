@@ -1,6 +1,7 @@
 // dsp/ — in-place processing of planar f32 buffers (one Vec per channel). Every function is pure DSP, testable
 // without a browser; the project applies them to a rendered copy of a range, never to a source.
 pub mod biquad;
+pub mod decimate;
 pub mod denoise;
 pub mod design;
 pub mod dynamics;
