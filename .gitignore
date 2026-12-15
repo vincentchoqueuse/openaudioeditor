@@ -9,3 +9,6 @@ run-local.command
 .claude/
 # no documents in the repository (papers and standards stay outside it)
 *.pdf
+
+# screen recordings and the videos edited from them stay out of the repository
+/captures
