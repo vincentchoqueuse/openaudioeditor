@@ -106,7 +106,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_wasm.mjs           # smoke test: the real .wasm under Node, through wasm-api.js
 │   ├── test_eq_curve.mjs       # the filters' drawn response (eqcurve.js) against the engine
 │   ├── test_dyn_curve.mjs      # the compressor's and limiter's drawn curve (dyncurve.js) against the engine
-│   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data, errors, links
+│   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data (the waves' harmonics, the two tones' lines, the AM and FM laws), errors, links
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates, the beats as a grid
 │   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
@@ -750,7 +750,7 @@ key, a gear — never on screen by default.
 ```
 
 - **It opens on a sound**: the sounds of the last visit, as they were left (see Kept for the next visit); the
-  first time, or when none was left, the engine starts with the page and the first of the synthetic data, the
+  first time, or when none was left, the engine starts with the page and one of the synthetic data, the
   test signal (a linear chirp, a sinusoidal FM, a tone from 2 s, a click every second), is made,
   so there is something to see at once. Audio itself starts on the first Play or Record click
   (browsers allow it only then). No splash screen, and never the "Open a sound" screen before the first sound:
@@ -773,12 +773,18 @@ key, a gear — never on screen by default.
     to close it; the one in the view marked.
   - **Synthetic data**, folded under their heading (unfolded while no file is open; the choice is
     remembered): no audio file is shipped; each is a formula of `generator.js` (`FORMULAS`: name,
-    desc, what it makes, code), made in the page by the generator worker (deterministic): test
-    signal, linear and exponential chirps, Gaussian atoms, two close tones, impulses, synthetic
-    vowels, birdsong, noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo,
-    48 kHz), ping-pong (stereo), AM and FM (stereo), a modulated tone (one component, its amplitude and
-    frequency laws written in the code: what the Instantaneous view reads), a tone in noise, a plucked string, struck chords (stiff strings, several
-    notes at once). A click
+    desc, what it makes, code), made in the page by the generator worker (deterministic), **in the order
+    one learns to read a sound**: first four steady sounds, which the spectrum says whole — a square wave and a
+    sawtooth written sample by sample (at 220.5 Hz: 200 samples a period, so what folds back at half the rate lands
+    on the harmonics), their Fourier series (the wave rebuilt sine by sine, one more every 100 periods; Gibbs), and
+    two close tones (1000 and 1020 Hz in white noise 20 dB under each, `snr` in the code: one line or two by the
+    frame's length, and the two the Spectrum's lines find) —; then what moves, which needs a time-frequency view:
+    a linear chirp, AM and FM (one tone, the two modulation indices m and β and their rates set at the top of the
+    code: slow, the two laws the Instantaneous view reads; fast, sidebands on the spectrum), a Shepard scale
+    (twelve semitones up, again and again, never higher: sines an octave apart under a bell fixed on the
+    log-frequency axis), the test signal (what the page opens on: `FIRST_SOUND`, by name), Gaussian atoms,
+    synthetic vowels, birdsong, struck chords (stiff strings, several notes at once); then those made for an
+    effect or a setting: noisy vowels (for Denoise), mains hum (for De-hum), crossing chirps (stereo, 48 kHz). A click
     opens one (`session.openExample`; it moves to Open, its code in the Source tab: changed and
     applied, it is no longer the one of the list). The same list is the palette's "Synthetic data: …".
 - **Stereo**: the waveform has a lane per channel; each time-frequency representation and the

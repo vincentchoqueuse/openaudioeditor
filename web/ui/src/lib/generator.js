@@ -84,6 +84,157 @@ function voice(t) {                    // called once per sample, in order: it k
 // name, desc (one line: what it shows), what the code makes (seconds, rate, channels: checked by test_generator), code
 export const FORMULAS = [
   {
+    name: 'Square wave',
+    desc: 'Half a period at +1, half at −1: the odd harmonics only, the k-th at 1/k',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+// A square wave: +1 for half a period, −1 for the other.
+// On the spectrum: the odd harmonics only (f0, 3 f0, 5 f0…), the k-th at 1/k
+const duration = 3;
+const rate = 44100;
+const f0 = 220.5;                        // Hz: 200 samples a period, so what folds back at rate / 2 lands on the harmonics
+
+function signal(t, n) {
+  const phase = (n * f0 / rate) % 1;     // where we are in the period, 0 to 1
+  return 0.5 * (phase < 0.5 ? 1 : -1) * fade(t, duration);
+}
+`,
+  },
+  {
+    name: 'Sawtooth',
+    desc: 'A ramp from −1 to 1 each period: every harmonic, the k-th at 1/k',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+// A sawtooth: a ramp from −1 to 1, then back at once, each period.
+// On the spectrum: every harmonic (f0, 2 f0, 3 f0…), the k-th at 1/k
+const duration = 3;
+const rate = 44100;
+const f0 = 220.5;                        // Hz: 200 samples a period, so what folds back at rate / 2 lands on the harmonics
+
+function signal(t, n) {
+  const phase = (n * f0 / rate) % 1;     // where we are in the period, 0 to 1
+  return 0.5 * (2 * phase - 1) * fade(t, duration);
+}
+`,
+  },
+  {
+    name: 'Fourier series',
+    desc: 'The square wave rebuilt sine by sine, one more every 100 periods; or the sawtooth',
+    seconds: 1200 / 220.5, rate: 44100, channels: 1,
+    code: `${HEAD}
+// Fourier: a periodic wave is a sum of sines at the multiples of its frequency.
+// Here the wave is rebuilt term by term, one more sine every 100 periods:
+//   square   =  4/π · (sin x + sin 3x / 3 + sin 5x / 5 + …)    the odd harmonics
+//   sawtooth = −2/π · (sin x + sin 2x / 2 + sin 3x / 3 + …)    every harmonic
+// The ripple beside each jump gets narrower, never lower: 9 % of the jump (Gibbs)
+const rate = 44100;
+const f0 = 220.5;                        // Hz, as the Square wave and the Sawtooth
+const wave = 'square';                   // or 'sawtooth'
+const terms = 12;                        // sines at the end
+const each = 100;                        // periods before the next sine
+const duration = terms * each / f0;
+
+function signal(t, n) {
+  const x = TAU * n * f0 / rate;
+  const count = min(terms, 1 + floor(n * f0 / rate / each));
+  let sum = 0;
+  for (let i = 1; i <= count; i++) {
+    const k = wave === 'square' ? 2 * i - 1 : i;       // the harmonic's number
+    sum += sin(k * x) / k;
+  }
+  return 0.5 * (wave === 'square' ? 4 / PI : -2 / PI) * sum * fade(t, duration);
+}
+`,
+  },
+  {
+    name: 'Two close tones',
+    desc: '1000 and 1020 Hz in a little noise: one line that beats, or two, by how long the frame is',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+// Two sines 20 Hz apart, in a little white noise: they beat 20 times a second.
+// A frame of T seconds tells apart what is 1 / T Hz apart or more: on the Spectrum, 1024 points
+// (23 ms, 43 Hz) show one line, 8192 (186 ms, 5 Hz) show two.
+// Its Lines (ESPRIT, root-MUSIC) give the two frequencies and their levels
+const duration = 3;
+const f1 = 1000, f2 = 1020;              // Hz
+const snr = 20;                          // dB, each tone over the noise; Infinity: no noise
+
+function signal(t) {
+  const a = 0.3;                         // each tone's amplitude: its power a² / 2
+  const sigma = a / sqrt(2) / db(snr);   // the noise's standard deviation
+  return a * (sin(TAU * f1 * t) + sin(TAU * f2 * t)) * fade(t, duration, 0.05) + sigma * randn();
+}
+`,
+  },
+  {
+    name: 'Linear chirp',
+    desc: '100 Hz to 8 kHz in 3 s: a straight line on a linear axis',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+const duration = 3;   // seconds
+const rate = 44100;   // samples per second
+
+function signal(t) {
+  const f0 = 100, f1 = 8000;   // Hz, at the start and the end
+  return 0.5 * chirp(t, f0, f1, duration) * fade(t, duration);
+}
+// expchirp(t, f0, f1, duration) doubles the frequency at a steady pace: a straight line on a log axis
+`,
+  },
+  {
+    name: 'AM and FM',
+    desc: 'One tone, its amplitude and its frequency each modulated by a sine: set the two modulation indices',
+    seconds: 3, rate: 44100, channels: 1,
+    code: `${HEAD}
+// One tone, its amplitude and its frequency each modulated by a sine:
+//   x(t) = (1 + m cos 2π fa t) · cos(2π fc t + β sin 2π ff t)
+// m, the AM index: 0 none, 1 down to silence. β, the FM index: the frequency moves by ± β · ff around fc.
+// Slow, as here: a line that wavers, the two laws the Instantaneous view reads (View → Add a view).
+// Fast (fa = ff = 100, beta = 2): lines on the spectrum, at fc ± fa and at fc ± k · ff
+const duration = 3;
+const fc = 1500;                         // Hz, the carrier
+const m = 0.6;                           // AM index
+const fa = 3;                            // Hz, how fast the amplitude moves
+const beta = 200;                        // FM index: ± beta · ff = 400 Hz
+const ff = 2;                            // Hz, how fast the frequency moves
+
+function signal(t) {
+  const amplitude = 0.5 * (1 + m * cos(TAU * fa * t));
+  const phase = TAU * fc * t + beta * sin(TAU * ff * t);   // its slope / 2π: fc + beta · ff · cos(2π ff t)
+  return amplitude * cos(phase) * fade(t, duration, 0.02);
+}
+`,
+  },
+  {
+    name: 'Shepard scale',
+    desc: 'Twelve semitones up, again and again, and never higher: sines an octave apart under a fixed bell',
+    seconds: 7.2, rate: 44100, channels: 1,
+    code: `${HEAD}
+// A Shepard scale: twelve semitones up, again and again, and it never gets higher.
+// Each note is sines an octave apart under a bell that stays where it is on the log-frequency axis:
+// the sine that leaves at the top is too faint to be missed, and so is the one that comes in at the bottom.
+// After twelve notes the sound is the one it started from: see it on a spectrogram with a log axis, loop it
+const duration = 7.2;                    // two turns of twelve notes
+const rate = 44100;
+const note = 0.3;                        // seconds a note
+const low = 27.5;                        // Hz, the lowest sine (A0)
+const octaves = 9;                       // sines in a note: up to 13 kHz
+const up = true;                         // false: down, for ever too
+
+function signal(t) {
+  const k = floor(t / note), u = t - k * note;       // the note, and the time in it
+  const step = ((up ? k : -k) % 12 + 12) % 12;       // semitones over the lowest note, 0 to 11
+  let x = 0;
+  for (let o = 0; o < octaves; o++) {
+    const place = (o + step / 12) / octaves;         // on the log axis, 0 (low) to 1
+    const bell = 0.5 - 0.5 * cos(TAU * place);       // a raised cosine: 0 at both ends
+    x += bell * sin(TAU * low * 2 ** (o + step / 12) * u);
+  }
+  return 0.2 * x * fade(u, note, 0.02);
+}
+`,
+  },
+  {
     name: 'Test signal',
     desc: 'A linear chirp, a sinusoidal FM, a tone from 2 s, a click every second',
     seconds: 4, rate: 44100, channels: 1,
@@ -105,34 +256,6 @@ function signal(t, n) {
 `,
   },
   {
-    name: 'Linear chirp',
-    desc: '100 Hz to 8 kHz in 3 s: a straight line on a linear axis',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-const duration = 3;   // seconds
-const rate = 44100;   // samples per second
-
-function signal(t) {
-  const f0 = 100, f1 = 8000;   // Hz, at the start and the end
-  return 0.5 * chirp(t, f0, f1, duration) * fade(t, duration);
-}
-`,
-  },
-  {
-    name: 'Exponential chirp',
-    desc: '50 Hz to 16 kHz in 3 s: a straight line on a log axis',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// The frequency doubles at a steady pace: a straight line on a log axis
-const duration = 3;
-
-function signal(t) {
-  const f0 = 50, f1 = 16000;   // Hz, at the start and the end
-  return 0.5 * expchirp(t, f0, f1, duration) * fade(t, duration);
-}
-`,
-  },
-  {
     name: 'Gaussian atoms',
     desc: 'Atoms of 4 to 28 ms on a grid: how each method localises them',
     seconds: 3, rate: 44100, channels: 1,
@@ -149,38 +272,6 @@ function signal(t) {
     x += gauss(t, tc, sigma) * cos(TAU * fc * (t - tc));
   }));
   return 0.125 * x;
-}
-`,
-  },
-  {
-    name: 'Two close tones',
-    desc: '1000 and 1020 Hz: beating 20 times a second, apart with a long window',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// 1000 and 1020 Hz: they beat 20 times a second; a long window tells them apart
-const duration = 3;
-
-function signal(t) {
-  return (0.35 * sin(TAU * 1000 * t) + 0.35 * sin(TAU * 1020 * t)) * fade(t, duration, 0.05);
-}
-`,
-  },
-  {
-    name: 'Impulses',
-    desc: 'Clicks every 250 ms, some doubled 3 ms apart: the time resolution',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// One sample each: a click every 250 ms, up then down; every third one doubled, 3 ms apart
-const duration = 3;
-const rate = 44100;
-
-function signal(t, n) {
-  const k = round(t / 0.25);                   // the nearest click
-  if (k < 1 || k > 11) return 0;
-  const d = n - round(k * 0.25 * rate);        // samples since it
-  if (d === 0) return k % 2 ? 0.9 : -0.9;
-  if (k % 3 === 0 && d === round(0.003 * rate)) return 0.6;
-  return 0;
 }
 `,
   },
@@ -217,6 +308,38 @@ function signal(t) {
   const f = 3500 + 2500 * (k % 2 ? sin(PI * u) : 1 - u);
   phi += TAU * f / rate;
   return 0.57 * sin(PI * u) ** 2 * (sin(phi) + 0.25 * sin(2 * phi));
+}
+`,
+  },
+  {
+    name: 'Struck chords',
+    desc: 'Four chords of stiff strings, each ringing under the next: several notes at once',
+    seconds: 6.4, rate: 44100, channels: 1,
+    code: `${HEAD}
+// Struck strings: each note a sum of partials at k f0 √(1 + B k²), a little sharp of harmonic (a stiff string),
+// the high ones dying first. Four chords, each ringing under the next: what "Notes, several at once" reads
+const duration = 6.4;
+const rate = 44100;
+const B = 3e-4;                           // the strings' inharmonicity
+const chords = [[48, 55, 64, 67], [45, 52, 60, 64], [41, 53, 57, 60], [43, 50, 59, 62]]; // MIDI: C, Am, F, G
+
+function string(t, note) {                // one string struck at t = 0
+  const f0 = midi(note);
+  let y = 0;
+  for (let k = 1; k <= 16 && k * f0 < 8000; k++) {
+    const f = k * f0 * sqrt(1 + B * k * k);
+    y += sin(TAU * f * t + k) / k * exp(-t * (1.2 + f / 900));
+  }
+  return y * (1 - exp(-t / 0.002));
+}
+
+function signal(t) {
+  let y = 0;
+  for (let i = 0; i < chords.length; i++) {
+    const u = t - 1.6 * i;                // a chord every 1.6 s, damped after 3 s
+    if (u >= 0 && u < 3.1) for (const note of chords[i]) y += string(u, note) * min(1, (3.1 - u) / 0.1);
+  }
+  return 0.12 * y;
 }
 `,
   },
@@ -273,137 +396,11 @@ function signal(t) {
 }
 `,
   },
-  {
-    name: 'Ping-pong (stereo)',
-    desc: 'Notes on the left, the right and the centre: what Mix, Left, Right and Side each show',
-    seconds: 3, rate: 44100, channels: 2,
-    code: `${HEAD}
-// A note every 350 ms, 440, 660 then 880 Hz: on the left, on the right, in the centre
-const duration = 3;
-const notes = [440, 660, 880];         // Hz
-const pans = [0, 1, 0.5];              // 0 left, 1 right
-
-function signal(t) {
-  const k = floor((t - 0.1) / 0.35), u = t - 0.1 - 0.35 * k;   // the note, and the time in it
-  if (k < 0 || k > 7 || u >= 0.3) return [0, 0];
-  const note = 0.5 * exp(-u / 0.08) * sin(TAU * notes[k % 3] * u);
-  const pan = pans[k % 3] * PI / 2;    // constant power: cos on the left, sin on the right
-  return [cos(pan) * note, sin(pan) * note];
-}
-`,
-  },
-  {
-    name: 'AM and FM (stereo)',
-    desc: 'Left: a 1 kHz tone, its amplitude modulated at 4 Hz. Right: its frequency, ±300 Hz at 3 Hz',
-    seconds: 4, rate: 44100, channels: 2,
-    code: `${HEAD}
-// Left: a tone at 1 kHz, its amplitude modulated at 4 Hz. Right: its frequency, ±300 Hz at 3 Hz
-const duration = 4;
-
-let phi = 0;
-function signal(t) {
-  const am = 0.5 * (1 + 0.8 * sin(TAU * 4 * t)) * sin(TAU * 1000 * t);
-  phi += TAU * (1000 + 300 * sin(TAU * 3 * t)) / 44100;
-  return [0.5 * am, 0.4 * sin(phi)];
-}
-`,
-  },
-  {
-    name: 'Modulated tone',
-    desc: 'One tone whose amplitude (3 Hz) and frequency (1500 ± 400 Hz, 2 Hz) both move: the two laws the Instantaneous view reads',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// One component, a(t)·cos φ(t), to demodulate: View → + → Instantaneous draws the two laws below
-const duration = 3;
-
-const amplitude = (t) => 0.5 * (1 + 0.6 * cos(TAU * 3 * t));    // 0.2 to 0.8, 3 times a second
-const frequency = (t) => 1500 + 400 * sin(TAU * 2 * t);          // Hz: 1100 to 1900, twice a second
-
-function signal(t) {
-  const phase = TAU * 1500 * t - (400 / 2) * cos(TAU * 2 * t);   // its slope / 2π is frequency(t)
-  return amplitude(t) * cos(phase) * fade(t, duration, 0.02);
-}
-`,
-  },
-  {
-    name: 'Tone in noise',
-    desc: 'A 440 Hz tone in white noise at a chosen SNR: try −10 dB, hidden by ear, seen by the lines',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// A 440 Hz tone in white noise, at a chosen signal-to-noise ratio (try −10 dB: hidden by ear, seen by MUSIC)
-const duration = 3;
-const snr = 0;                            // dB
-
-function signal(t) {
-  const a = 0.2;                          // the tone's amplitude: its power a² / 2
-  const sigma = a / Math.SQRT2 / db(snr); // the noise's standard deviation
-  return a * sin(TAU * 440 * t) + sigma * randn();
-}
-`,
-  },
-  {
-    name: 'Plucked string',
-    desc: 'Karplus-Strong: a burst of noise in a delay line, averaged at each turn',
-    seconds: 3, rate: 44100, channels: 1,
-    code: `${HEAD}
-// Karplus-Strong: a burst of noise in a delay line, averaged at each turn. A state kept between calls
-const duration = 3;
-const rate = 44100;
-const notes = [57, 60, 64, 69];          // MIDI: A3, C4, E4, A4, one each 0.6 s
-
-let line = [], k = 0, current = -1;
-function signal(t) {
-  const i = min(notes.length - 1, floor(t / 0.6));
-  if (i !== current) {                   // a new note: fill the line with noise, one period long
-    current = i;
-    line = Array.from({ length: round(rate / midi(notes[i])) }, () => rand() - 0.5);
-    k = 0;
-  }
-  const j = (k + 1) % line.length;
-  const y = line[k];
-  line[k] = 0.996 * 0.5 * (line[k] + line[j]);
-  k = j;
-  return 0.8 * y;
-}
-`,
-  },
-  {
-    name: 'Struck chords',
-    desc: 'Four chords of stiff strings, each ringing under the next: several notes at once',
-    seconds: 6.4, rate: 44100, channels: 1,
-    code: `${HEAD}
-// Struck strings: each note a sum of partials at k f0 √(1 + B k²), a little sharp of harmonic (a stiff string),
-// the high ones dying first. Four chords, each ringing under the next: what "Notes, several at once" reads
-const duration = 6.4;
-const rate = 44100;
-const B = 3e-4;                           // the strings' inharmonicity
-const chords = [[48, 55, 64, 67], [45, 52, 60, 64], [41, 53, 57, 60], [43, 50, 59, 62]]; // MIDI: C, Am, F, G
-
-function string(t, note) {                // one string struck at t = 0
-  const f0 = midi(note);
-  let y = 0;
-  for (let k = 1; k <= 16 && k * f0 < 8000; k++) {
-    const f = k * f0 * sqrt(1 + B * k * k);
-    y += sin(TAU * f * t + k) / k * exp(-t * (1.2 + f / 900));
-  }
-  return y * (1 - exp(-t / 0.002));
-}
-
-function signal(t) {
-  let y = 0;
-  for (let i = 0; i < chords.length; i++) {
-    const u = t - 1.6 * i;                // a chord every 1.6 s, damped after 3 s
-    if (u >= 0 && u < 3.1) for (const note of chords[i]) y += string(u, note) * min(1, (3.1 - u) / 0.1);
-  }
-  return 0.12 * y;
-}
-`,
-  },
 ];
 
 // what Code… starts from; what the page opens on
 export const DEFAULT_FORMULA = FORMULAS.find((f) => f.name === 'Linear chirp');
-export const FIRST_SOUND = FORMULAS[0];
+export const FIRST_SOUND = FORMULAS.find((f) => f.name === 'Test signal');
 
 // ---- a formula in a link ----
 
