@@ -404,22 +404,21 @@ export const FIRST_SOUND = FORMULAS.find((f) => f.name === 'Test signal');
 
 // ---- a formula in a link ----
 
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64url = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 async function pipe(bytes, stream) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 }
 
-// the page's address with this formula in it
-export async function formulaLink(code) {
-  const z = await pipe(new TextEncoder().encode(code), new CompressionStream('deflate-raw'));
-  return `${location.origin}${location.pathname}#f=${b64url(z)}`;
+// the page's address with a text in it under a key (#f=… a formula, #p=… a project: projectdoc.js), deflated and
+// base64url-encoded, and the text of an address under that key, or null
+export async function packLink(key, text) {
+  const z = await pipe(new TextEncoder().encode(text), new CompressionStream('deflate-raw'));
+  return `${location.origin}${location.pathname}#${key}=${b64url(z)}`;
 }
-
-// the formula of the page's address (#f=…), or null
-export async function formulaFromLink(hash = location.hash) {
-  const m = /[#&]f=([A-Za-z0-9_-]+)/.exec(hash);
+export async function unpackLink(key, hash = location.hash) {
+  const m = new RegExp(`[#&]${key}=([A-Za-z0-9_-]+)`).exec(hash);
   if (!m) return null;
   try {
     return new TextDecoder().decode(await pipe(unb64url(m[1]), new DecompressionStream('deflate-raw')));
@@ -427,3 +426,7 @@ export async function formulaFromLink(hash = location.hash) {
     return null;
   }
 }
+
+// the page's address with this formula in it; the formula of the page's address (#f=…), or null
+export const formulaLink = (code) => packLink('f', code);
+export const formulaFromLink = (hash = location.hash) => unpackLink('f', hash);

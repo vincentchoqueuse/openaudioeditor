@@ -21,6 +21,7 @@ export function commands(s, open) {
     wav32: { label: 'Export WAV 32-bit float', menu: 'WAV 32-bit float', icon: 'download', run: () => s.exportWav(32), disabled: noFile },
     opus128: { label: 'Export Opus 128 kb/s', menu: 'Opus 128 kb/s (.opus)', icon: 'download', run: () => s.exportOpus(128000), disabled: noFile },
     opus64: { label: 'Export Opus 64 kb/s, voice', menu: 'Opus 64 kb/s, voice', icon: 'download', run: () => s.exportOpus(64000), disabled: noFile },
+    project: { label: 'Export the project (JSON): code, effects, markers, views', menu: 'Project (.json)', icon: 'download', run: s.exportProject, disabled: noFile },
     recipe: { label: 'Export the recipe (JSON)', menu: 'Recipe (JSON)', icon: 'download', run: s.exportRecipe, disabled: noFile },
     showRecipe: { label: 'Show the recipe…', icon: 'recipe', run: () => (s.recipeOpen = true), disabled: noFile },
 

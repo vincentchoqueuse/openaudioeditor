@@ -1,7 +1,7 @@
 <!-- FormulaPanel.svelte — in the Source tab, for a sound made from a formula (generator.js): the JavaScript
      of signal(t), in a code editor (CodeEditor, lazy-loaded). As in an editor, typing changes nothing until
      **Apply** (Cmd/Ctrl+Enter or +S): a dot says the code is modified, Revert brings back the code the sound was made
-     from. Above: Copy link (the page opens on this code). (The code to start from is the sidebar's: each of the
+     from. Above: Copy link (the page opens on this sound: its code, effects, markers and views). (The code to start from is the sidebar's: each of the
      synthetic data opens as a sound with its code here.) Under: what the run made (length, rate, channels, the time it took; a
      warning when it peaks above 1), or what is wrong, the line marked in the editor. -->
 <script>
@@ -21,7 +21,7 @@
   <section class="fp">
     <div class="bar">
       <span class="grow"></span>
-      <button class="ibtn" onclick={s.copyFormulaLink} title="Copy a link that opens this code"><Icon name="link" size={14} /></button>
+      <button class="ibtn" onclick={s.copyFormulaLink} title="Copy a link that opens this sound: its code, effects, markers and views"><Icon name="link" size={14} /></button>
       {#if s.formulaDirty}
         <span class="dirty" title="Modified: not applied to the sound yet" aria-label="Modified"></span>
         <button class="ibtn" onclick={s.revertFormula} title="Back to the code the sound was made from" aria-label="Revert"><Icon name="undo" size={14} /></button>

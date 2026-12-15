@@ -109,7 +109,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_generator.mjs      # sounds from a formula: the worker, the synthetic data (the waves' harmonics, the two tones' lines, the AM and FM laws), errors, links
 │   ├── test_units.mjs          # levels (dBFS, density), ENBW, quantities; data: tables, NumPy; Hz typed
 │   ├── test_markers.mjs        # markers.js: names, colours, words, JSON both ways, intervals, rates, the beats as a grid
-│   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error
+│   ├── test_codeplan.mjs       # codeplan.js: changes, removals, additions, crop, every error; projectdoc.js: the views both ways, a document fitted to a sound, a link
 │   ├── test_palette.mjs        # palette.js on the real catalog: words and values, an effect's values, times, ranking
 │   ├── test_midi.mjs           # midi.js: a file written and read back — tempo, keys, times, order, what is left out
 │   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
@@ -140,6 +140,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │               ├── figure.js           # a view saved as a PNG figure: title, axes, colour bar
 │               ├── markers.js          # the markers as data: kinds, names, words, JSON both ways, rates
 │               ├── codeplan.js         # the Code view's JSON checked and planned (what changes)
+│               ├── projectdoc.js       # a project as a document: the views as data, fitted to a sound, carried by a link (#p=)
 │               ├── palette.js          # what the palette reads in what is typed: words, values, ranking
 │               ├── midi.js             # notes written as a Standard MIDI File (the Export menu's Notes)
 │               ├── theme.svelte.js, prefs.js, keys.js, icons.js, timefmt.js (times, rates,
@@ -769,7 +770,7 @@ key, a gear — never on screen by default.
   - **Open a sound** on top, one menu of where a sound comes from: **Audio or video file…** (WAV read in
     Rust at their own rate, 8 to 32-bit and float; FLAC, MP3, OGG, M4A, a video's soundtrack
     decoded by the browser — see Import; ⌘O; drop works anywhere), **Data file…** (CSV, TSV, TXT, NumPy
-    `.npy`; see Data), **Code…** (see Sounds from code; such a sound is marked with the code icon
+    `.npy`; see Data), **Project file…** (a project saved here, `.json`: see A project saved), **Code…** (see Sounds from code; such a sound is marked with the code icon
     in the list), **Record** (R: the microphone, or the system's sound, as Settings say). Audio and data have their own file filter. The
     menu, each entry with its icon and a line, is wider than the sidebar (outside its scroll).
   - **Open**: every open file — opened, recorded, or made from code — with its length, rate and
@@ -807,10 +808,28 @@ key, a gear — never on screen by default.
   Opus, the recipe), the **Menu** (open, record, undo / redo, revert, close, the project as
   code, the recipe, times in samples, the palette, shortcuts, theme, source code, report a bug).
 - **Code** (`CodeView`, `CodeEditor`: CodeMirror 6, lazy-loaded; from the Menu or the palette,
-  back by its button or Escape): the project as JSON (file, crop, operations as the recipe);
-  Copy, Paste (applied at once), Reload, Apply (Cmd/Ctrl+Enter, `session.applyCode`: effects
-  changed, removed or added at the end, the crop moved, edits only removed; an error says what
-  and where). The editing keys are off there (Space, ⌘K, ⌘O and ? still work).
+  back by its button or Escape): the project as JSON (file, crop, operations as the recipe, markers, the
+  code of a sound made from one, and the views: `views`, each a kind with the settings that are not its
+  defaults, `shown` the one in front); Copy, Paste (applied at once), Reload, Apply (Cmd/Ctrl+Enter,
+  `session.applyCode`: effects changed, removed or added at the end, the crop moved, edits only removed, the
+  views replaced when they differ; an error says what and where). The editing keys are off there (Space, ⌘K,
+  ⌘O and ? still work).
+- **A project saved, shared and opened again** (`projectdoc.js`, `session.openProject`): that JSON is the
+  project's document. It holds everything but audio, so it is whole for a sound made from code, and for a
+  sound from a file it is what was done to it.
+  - **Copy link** (the Source tab of a sound made from code): the page's address with the document in it
+    (`#p=`, deflate-raw, base64url; about 1000 characters for a sound with two effects and four views): the
+    code as typed, the effects, the markers, the views. The page opens on it: the sound is made under its
+    name, then the crop, the effects, the markers, and the views take the place of those shown. A reload does
+    not open it twice (a sound open under that name with that code is shown as it was left). A `#f=` link (the
+    code alone, as before) still opens.
+  - **Export → Project (.json)** saves the document; **Open a sound → Project file…** (or a drop) opens one:
+    with code in it, as a link does; without, it is done on the sound shown — open the audio first — whose
+    effects it replaces (`fitDoc`: ranges brought to that sound's rate and within its length, one on the whole
+    sound over all of it, one past the end left out and said). The edits (cut, paste…) hold audio: they are
+    left out, and said. A recipe exported is such a document too (its effects alone), so it is done on another
+    file this way. A `.json` that is markers goes to the sound's markers.
+  - The views are the page's, not a sound's: opening a project replaces the tabs shown for every sound.
 - **Middle** (`EditView`): the editor card — its head says where the cursor is (/ the length)
   or the selection (a → b · its length), and holds the few tools always there, as Descript's:
   Before (when there are effects), paste (when the clipboard holds something), undo / redo, the
@@ -1032,7 +1051,7 @@ key, a gear — never on screen by default.
   (applied again in order, their ranges scaled to a new rate, clamped to the new length); its
   edits (cut, paste…), which held the old audio, are dropped and said so; the undo history
   starts again. The panel's heading says the language (a **JavaScript** tag, its tooltip the contract of `signal`). The code to start from is the sidebar's: each of the synthetic data opens as a sound with its code (no list in the panel). **Copy link**: the page's address with the
-  formula in it (`#f=`, deflate-raw, base64url); the page opens on it (named Shared formula).
+  sound's whole project in it (its code as typed, effects, markers, views: see A project saved, shared and opened again).
   The project's JSON (Code view) carries the formula, and applying a changed one makes the
   sound again.
 - **The recipe** (the processing list as JSON) opens from the Menu in a dialog.

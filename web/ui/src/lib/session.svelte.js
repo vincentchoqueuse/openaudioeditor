@@ -2,7 +2,8 @@
 // cursor), playback and recording, edits and effects (through the catalog read from the engine), the processing
 // stack (every operation, effects changed live in the side panel after the fact), the synthetic data, exports (WAV, Opus, recipe JSON) and the small things around them (meter, volume, toast).
 // Components read it and call it; nothing else holds state.
-import { generate, DEFAULT_FORMULA, formulaLink } from './generator.js';
+import { generate, DEFAULT_FORMULA } from './generator.js';
+import { isProject, viewsDoc, viewsFrom, fitDoc, projectLink } from './projectdoc.js';
 import { untrack } from 'svelte';
 import { theme } from './theme.svelte.js';
 import { Engine, isVideo } from './engine.js';
@@ -241,6 +242,7 @@ class Session {
     if (!this.started) await this.start();
     for (const f of files) {
       if (isData(f)) { await this.openData(f); continue; } // a table or an array: its dialog says how to read it
+      if (/\.json$/i.test(f.name) || f.type === 'application/json') { await this.openJson(f); continue; } // a project, or markers
       await this.guard(async () => {
         // a video is opened as a sound: its soundtrack, the image left (`video`: the Source tab says so)
         const video = isVideo(f);
@@ -717,7 +719,7 @@ class Session {
       return;
     }
     const g = start ?? DEFAULT_FORMULA;
-    this.formula = { ...this.#formulaOf(g.code, null, g.name), example: example ? g.name : null };
+    this.formula = { ...this.#formulaOf(g.code, null, g.name), example: example ? g.name : null, named: !!g.named };
     if (!example) this.stage = 'source';
     await this.runFormula(); // a new sound: made at once
   };
@@ -760,7 +762,7 @@ class Session {
         const info = await this.engine.call('openPcm', [r.rate, r.chans], r.chans.map((c) => c.buffer));
         const n = this.files.filter((x) => x.gen != null).length + 1;
         g.target = info.pid;
-        this.addFile(g.example ?? (g.name && n === 1 ? g.name : `${g.name ?? 'Code'} ${n}`), info, g.example, code);
+        this.addFile(g.example ?? ((g.name && n === 1) || g.named ? g.name : `${g.name ?? 'Code'} ${n}`), info, g.example, code); // named: a project's sound keeps its name
       } else {
         await this.#replaceSound(i, r, code);
       }
@@ -848,13 +850,16 @@ class Session {
     });
   };
 
-  // the formula's link, in the clipboard: the page opens on it
+  // the link of a sound made from code, in the clipboard: the page opens on its project — the code as typed, the
+  // effects, the markers and the views (projectdoc.js; the edits, which hold audio, are not in it)
   copyFormulaLink = async () => {
-    if (!this.formula) return;
+    const g = this.formula;
+    if (!g) return;
     await this.guard(async () => {
-      const url = await formulaLink(this.formula.code);
+      const made = this.file?.pid === g.target, doc = made ? JSON.parse(await this.codeText()) : { ops: [], ...viewsDoc($state.snapshot(this.reps), this.repActive) };
+      const url = await projectLink({ ...doc, formula: g.code, ops: doc.ops.filter((op) => op.op === 'effect') });
       await navigator.clipboard.writeText(url);
-      this.say(url.length > 2000 ? 'Link copied (long: some apps may cut it)' : 'Link copied: it opens this code');
+      this.say(url.length > 2000 ? 'Link copied (long: some apps may cut it)' : 'Link copied: it opens this sound with its effects, markers and views');
     });
   };
 
@@ -1285,13 +1290,60 @@ class Session {
     const r = await this.engine.call('recipe', [f.pid]);
     const doc = { format: r.format, version: r.version, file: f.name, rate: r.rate, channels: r.channels,
       crop: f.crop ?? [0, f.full ?? f.length], ops: r.ops, ...(f.gen != null ? { formula: f.gen } : {}),
-      ...(f.markers?.length ? { markers: f.markers.map(markerData) } : {}) };
+      ...(f.markers?.length ? { markers: f.markers.map(markerData) } : {}), ...viewsDoc($state.snapshot(this.reps), this.repActive) };
     return JSON.stringify(doc, null, 2);
+  };
+
+  // the project as a file (Export → Project): the Code view's JSON — the sound's name, its code when it is made
+  // from one, the crop, the operations, the markers, the views. No audio: opened again on its sound (openProject)
+  exportProject = async () => {
+    const f = this.file;
+    if (!f) return;
+    await this.guard(async () => {
+      const name = `${f.name}.project.json`.replace(/[^\p{L}\p{N} ._-]/gu, '');
+      download(await this.codeText(), name, 'application/json');
+      this.say(f.gen != null ? `Saved ${name}` : `Saved ${name} (no audio in it: open the sound, then the project)`);
+    });
+  };
+
+  // a JSON file opened or dropped: a project (it has operations), else markers for the sound shown
+  openJson = async (file) => {
+    let doc = null;
+    try { doc = JSON.parse(await file.text()); } catch { /* said below */ }
+    if (isProject(doc)) return this.openProject(doc);
+    if (Array.isArray(doc) || Array.isArray(doc?.markers)) return this.file ? this.importMarkers(file) : this.say(`${file.name}: markers, but no sound is open`, 'error');
+    this.say(`${file.name}: neither a project nor markers`, 'error');
+  };
+
+  // A project's document (a link's, a file's) opened: made from code, its sound is made first, as a new sound; else
+  // it is done on the sound shown, which a document holds no audio of. Then the crop, the effects (those of the
+  // sound shown replaced; the edits left out: they hold audio), the markers and the views (projectdoc.js fitDoc).
+  // `once` (the page's own address, read at each load): a sound already open under that name with that code is
+  // shown as it was left, not opened a second time.
+  openProject = async (doc, once = false) => {
+    if (!this.started) await this.start();
+    if (typeof doc.formula === 'string') {
+      const name = typeof doc.file === 'string' ? doc.file.trim().slice(0, 80) : '';
+      const had = once ? this.files.findIndex((f) => f.gen === doc.formula && f.name === (name || 'Shared project')) : -1;
+      if (had >= 0) return this.select(had);
+      await this.openFormula({ name: name || 'Shared project', code: doc.formula, named: true }, true);
+      if (!this.formula || this.formula.error || this.file?.pid !== this.formula.target) return; // the panel says what is wrong with the code
+    } else if (!this.file) {
+      return this.say(`${doc.file ? `Open ${doc.file} first` : 'Open its sound first'}: a project file holds no audio`, 'error');
+    }
+    const f = this.file, full = f.full ?? f.length, fit = fitDoc(doc, f.rate, full), crop = fit.doc.crop;
+    if (crop[0] !== (f.crop?.[0] ?? 0) || crop[1] !== (f.crop?.[1] ?? full)) { // first: the effects' places are on what it keeps
+      try { this.refresh(await this.engine.call('setCrop', [f.pid, crop[0], crop[1], true])); f.crop = crop; } catch (e) { return this.say(e.message, 'error'); }
+    }
+    const err = await this.applyCode(JSON.stringify(fit.doc), true);
+    if (err) return this.say(err, 'error');
+    const left = [fit.edits ? `${fit.edits} edit${fit.edits > 1 ? 's' : ''} left out (they hold audio)` : '', fit.past ? `${fit.past} effect${fit.past > 1 ? 's' : ''} past the end left out` : ''].filter(Boolean);
+    this.say([doc.formula != null ? 'Project opened' : `Project done on ${f.name}`, ...left].join(' · '));
   };
 
   // brings the project to a JSON text: '' when done, else what is wrong (nothing changed then); what may change and
   // how: codeplan.js. Then its markers and its formula.
-  applyCode = async (text) => {
+  applyCode = async (text, quiet = false) => {
     const f = this.file;
     if (!f) return 'No sound open';
     let doc;
@@ -1334,7 +1386,13 @@ class Session {
       await this.runFormula();
       if (this.formula.error) return `formula: ${this.formula.error}${this.formula.line ? ` (line ${this.formula.line})` : ''}`;
     }
-    if (!err) this.say('Applied the code to the project');
+    // the views, when the document says them and they are not those shown already
+    const views = !err && viewsFrom(doc.views);
+    if (views?.length && JSON.stringify(viewsDoc(views, views[doc.shown]?.id)) !== JSON.stringify(viewsDoc($state.snapshot(this.reps), this.repActive))) {
+      this.reps = views;
+      this.repActive = (views[doc.shown] ?? views[0]).id;
+    }
+    if (!err && !quiet) this.say('Applied the code to the project');
     return err;
   };
 

@@ -9,6 +9,7 @@
   import { session as s } from './lib/session.svelte.js';
   import { keyIsForControl } from './lib/keys.js';
   import { formulaFromLink, FIRST_SOUND } from './lib/generator.js';
+  import { projectFromLink } from './lib/projectdoc.js';
   import DataImport from './lib/DataImport.svelte';
   import Busy from './lib/Busy.svelte';
   import TopBar from './lib/TopBar.svelte';
@@ -23,18 +24,19 @@
   import CommandPalette from './lib/CommandPalette.svelte';
   import MarkerBubble from './lib/MarkerBubble.svelte';
 
-  let picker, dataPicker;
+  let picker, dataPicker, projectPicker;
   // the file pickers: a sound (audio, a video's soundtrack) or data (a table, a NumPy array), each with its filter
-  const open = (kind = 'audio') => (kind === 'data' ? dataPicker : picker)?.click();
+  const open = (kind = 'audio') => (kind === 'data' ? dataPicker : kind === 'project' ? projectPicker : picker)?.click();
   const f = $derived(s.file);
 
   // the engine starts with the page, on the test signal of the synthetic data, or on the formula of the link that opened it
   // (#f=…; audio itself starts on the first Play or Record click)
   // The sounds of the last visit come back first (session.restore); the test signal only when there is none.
   performance.mark('oae:page');
-  Promise.all([s.start().then(() => { s.bootStep = 1; return s.restore(); }), formulaFromLink()]).then(([kept, code]) => {
+  Promise.all([s.start().then(() => { s.bootStep = 1; return s.restore(); }), formulaFromLink(), projectFromLink()]).then(([kept, code, project]) => {
     s.bootStep = 2;
     performance.mark('oae:restored');
+    if (project) return s.openProject(project, true); // a sound made from code with its effects, markers and views
     if (code) return s.openFormula({ name: 'Shared code', code }, true);
     if (!kept && !s.files.length) return s.openExample(FIRST_SOUND);
   }).finally(() => { s.booting = false; performance.mark('oae:sound'); });
@@ -110,6 +112,8 @@
 <input type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.opus,.flac,.m4a,.aif,.aiff,.mp4,.m4v,.mov,.mkv,.webm,.avi" multiple hidden bind:this={picker}
        onchange={(e) => { s.openFiles(e.target.files); e.target.value = ''; }} />
 <input type="file" accept=".csv,.tsv,.txt,.dat,.npy,text/csv,text/plain" hidden bind:this={dataPicker}
+       onchange={(e) => { s.openFiles(e.target.files); e.target.value = ''; }} />
+<input type="file" accept=".json,application/json" hidden bind:this={projectPicker}
        onchange={(e) => { s.openFiles(e.target.files); e.target.value = ''; }} />
 
 <div class="app" class:dragging={s.dragging} style="--panel-w: clamp(280px, {s.panelW}px, 60vw)">

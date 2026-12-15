@@ -19,7 +19,7 @@
 
   // the text from the project replaces the editor's while nothing is typed in
   $effect(() => {
-    const file = f, _ = s.version;
+    const file = f, _ = s.version, _views = JSON.stringify(s.reps) + s.repActive; // the views are in the text too
     if (!file) return;
     s.codeText().then((t) => untrack(() => {
       if (text === shown) { text = t; error = ''; }
@@ -28,7 +28,7 @@
   });
 
   // what the JSON holds and what may change (codeplan.js), said on Apply
-  const RULES = $derived(f ? `Cmd/Ctrl+Enter. Frames at ${f.rate} Hz. crop: the part of the file kept, [start, end). ops: in order; an effect is { "op": "effect", "effect": its id, "start", "end", "params": by name, "on" }. Change, remove or add effects (at the end), move the crop; edits (cut, paste, insert…) can be removed, not written. One step of Undo per change.` : '');
+  const RULES = $derived(f ? `Cmd/Ctrl+Enter. Frames at ${f.rate} Hz. crop: the part of the file kept, [start, end). ops: in order; an effect is { "op": "effect", "effect": its id, "start", "end", "params": by name, "on" }. Change, remove or add effects (at the end), move the crop; edits (cut, paste, insert…) can be removed, not written. markers and views: as written here; views are the tabs under the waveform, each a kind and the settings that are not its defaults. One step of Undo per change.` : '');
 
   async function apply() {
     if (syntax || busy || !edited) return;

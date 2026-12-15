@@ -30,6 +30,7 @@
   const sources = $derived([
     { label: 'Audio or video file…', ico: 'volume', title: 'WAV, FLAC, MP3, OGG, M4A; a video (MP4, MOV, WebM…): its sound alone', kbd: `${MOD}O`, run: () => onopen('audio') },
     { label: 'Data file…', ico: 'stack', title: 'CSV, TSV, TXT, NumPy .npy: any rate, any unit', run: () => onopen('data') },
+    { label: 'Project file…', ico: 'recipe', title: 'A project saved here (.json): its code, effects, markers and views; for a sound from a file, open the sound first', run: () => onopen('project') },
     { label: 'Code…', ico: 'code', title: 'A sound written as signal(t) in JavaScript', run: () => s.openFormula(null, true) },
     { label: s.recording ? 'Stop recording' : s.recordLabel, ico: 'record', title: s.recordSource === 'system' ? 'What the computer plays (a screen or tab shared with its audio)' : 'From the microphone', kbd: 'R', run: s.toggleRecord },
   ]);

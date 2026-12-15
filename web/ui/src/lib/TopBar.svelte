@@ -32,7 +32,7 @@
     m(c.imageWave), m(c.imageView), m(c.copyWave), m(c.copyView),
     '-',
     m(c.exportMarkers), m(c.midi), m(c.midiChords),
-    m(c.recipe),
+    m(c.project), m(c.recipe),
   ]);
   const hold = $derived(s.meter.hold);
   const dbfs = (p) => 20 * Math.log10(p + 1e-9);
