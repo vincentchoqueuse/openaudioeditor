@@ -1,6 +1,7 @@
 // test_sw.mjs — the service worker (ui/public/sw.js) run under Node with a cache storage in memory: a build's files
 // are all fetched at install (past the HTTP cache), the page and its files are then answered from the cache alone,
-// what is not a file of the site is left to the network, and a new build removes the old one's cache.
+// what is not a file of the site is left to the network, and a new build removes the old one's cache. Then the
+// page's side (ui/src/lib/offline.js `watch`) on a registration made by hand: a new build offered, or taken.
 //   node web/test_sw.mjs
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -81,4 +82,76 @@ assert.equal(await two.get(`${SCOPE}assets/app-1.js`), undefined);
 store.get('oaeditor-bbb').delete(`${SCOPE}editor.wasm`);
 assert.equal(await two.get(`${SCOPE}editor.wasm`), `network: ${SCOPE}editor.wasm`);
 
-console.log('service worker ok: a build cached whole, served from it alone, the network for the rest, the old cache removed');
+// ---- the page's side (ui/src/lib/offline.js `watch`): when a new build is offered, and when it is simply taken ----
+{
+  const { watch } = await import('./ui/src/lib/offline.js');
+  const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+  const target = () => { const on = {}; return { on, addEventListener: (t, f) => (on[t] = f) }; };
+  // a page: `controller` (a worker serves it), `waiting` (a build downloaded earlier waits)
+  const page = ({ controller, waiting = null }) => {
+    const reg = { ...target(), waiting, installing: null }, sw = { ...target(), controller, register: async () => reg };
+    const seen = { offers: [], reloads: 0 };
+    watch(sw, (reload) => seen.offers.push(reload), () => seen.reloads++, 20);
+    return { sw, reg, seen };
+  };
+  const worker = () => { const w = { ...target(), state: 'installing', posted: [] }; w.postMessage = (m) => w.posted.push(m); return w; };
+
+  // the very first visit: the worker takes the page; nothing offered, nothing reloaded
+  let p = page({ controller: null });
+  await tick();
+  let w = worker();
+  p.reg.installing = w; p.reg.on.updatefound(); w.state = 'installed'; w.on.statechange();
+  p.sw.on.controllerchange();
+  assert.deepEqual([p.seen.offers.length, p.seen.reloads, w.posted.length], [0, 0, 0], 'a first visit');
+
+  // a build that arrives while the page is open: offered, and taken only when the page says so
+  p = page({ controller: {} });
+  await tick();
+  w = worker();
+  p.reg.installing = w; p.reg.on.updatefound();
+  w.on.statechange();
+  assert.equal(p.seen.offers.length, 0, 'not while it installs');
+  w.state = 'installed'; w.on.statechange();
+  assert.deepEqual([p.seen.offers.length, w.posted.length, p.seen.reloads], [1, 0, 0], 'offered, not taken');
+  p.seen.offers[0]();
+  assert.deepEqual(w.posted, ['update']);
+  p.sw.on.controllerchange();
+  assert.equal(p.seen.reloads, 1, 'the page loads again once it has taken over');
+
+  // a build already downloaded when the page loads (it was reloaded): taken at once, nothing to click
+  w = worker(); w.state = 'installed';
+  p = page({ controller: {}, waiting: w });
+  await tick();
+  assert.deepEqual([w.posted, p.seen.offers.length, p.seen.reloads], [['update'], 0, 0]);
+  p.sw.on.controllerchange();
+  assert.equal(p.seen.reloads, 1);
+  await tick(40);
+  assert.equal(p.seen.offers.length, 0, 'taken: not offered afterwards');
+
+  // …and if it does not take over in time, it is offered as before
+  w = worker(); w.state = 'installed';
+  p = page({ controller: {}, waiting: w });
+  await tick(40);
+  assert.deepEqual([p.seen.offers.length, p.seen.reloads], [1, 0]);
+
+  // a build waiting on a first visit (no worker serves the page yet): left alone
+  w = worker(); w.state = 'installed';
+  p = page({ controller: null, waiting: w });
+  await tick(40);
+  assert.deepEqual([w.posted.length, p.seen.offers.length], [0, 0]);
+
+  // another tab made a build take over: this one is an old page on new files, and says so; its Reload only reloads
+  p = page({ controller: {} });
+  await tick();
+  p.sw.on.controllerchange();
+  assert.deepEqual([p.seen.offers.length, p.seen.reloads], [1, 0]);
+  p.seen.offers[0]();
+  assert.equal(p.seen.reloads, 1);
+
+  // no service worker to register (a private window): the page goes on
+  const sw = { ...target(), controller: null, register: async () => { throw new Error('no'); } };
+  watch(sw, () => assert.fail('nothing to offer'), () => assert.fail('nothing to reload'), 20);
+  await tick(40);
+}
+
+console.log('service worker ok: a build cached whole, served from it alone, the network for the rest, the old cache removed; a new build offered to an open page, taken by a reload');

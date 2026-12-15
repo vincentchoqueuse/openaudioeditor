@@ -15,8 +15,8 @@ the app in the build.
   written once, the page's words. Effects are done again, not stored. `test_store.mjs` runs it on a directory in
   memory.
 - `ui/public/sw.js`, `ui/public/manifest.webmanifest`: the page offline and installable. The build writes its list
-  of files into `sw.js`; `ui/src/lib/offline.js` registers it on the built site only. `test_sw.mjs` runs it on a
-  cache in memory.
+  of files into `sw.js`; `ui/src/lib/offline.js` registers it on the built site only, offers a new build that arrives while the
+  page is open and takes one already downloaded when the page loads. `test_sw.mjs` runs both, on a cache in memory.
 - `ui/public/player-worklet.js`, `ui/public/recorder-worklet.js`: the audio thread, playing and capturing.
 - `ui/src/lib/session.svelte.js`: the page's state and actions; `engine.js`: AudioContext, worker, decode, record.
 - `test_wasm.mjs`: `node web/test_wasm.mjs` loads the real `.wasm` and runs an edit session, every effect of the

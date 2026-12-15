@@ -113,7 +113,7 @@ No `SharedArrayBuffer`, no COOP/COEP headers, so GitHub Pages works as is.
 │   ├── test_palette.mjs        # palette.js on the real catalog: words and values, an effect's values, times, ranking
 │   ├── test_midi.mjs           # midi.js: a file written and read back — tempo, keys, times, order, what is left out
 │   ├── test_store.mjs          # store.js on a directory in memory: saved, brought back, shared audio, damage, no room
-│   ├── test_sw.mjs             # sw.js on a cache in memory: a build cached whole, served from it, the old one removed
+│   ├── test_sw.mjs             # sw.js on a cache in memory: a build cached whole, served from it, the old one removed; offline.js: a new build offered, or taken by a reload
 │   ├── bench_analysis.mjs      # what each analysis costs on the real .wasm, one thread (just analysis-bench)
 │   └── ui/                     # Vite + Svelte app
 │       ├── vite.config.js      # serves the .wasm from target/ in dev, emits them in the build, fills sw.js with the build's files
@@ -339,16 +339,24 @@ just check      # everything that must pass before handing back:
   of `dist` and a version made from their contents. At install the worker fetches them all (past the HTTP cache)
   into `oaeditor-<version>`; it then answers the page and its files from that cache alone, and leaves the rest to
   the network. So a visit never mixes two builds, though the workers and the `.wasm` keep their names.
-- **A new build waits**: its worker fills its own cache beside the old one, and the page says "A new version is
-  ready · Reload" (`session.update`). Reload writes the open sounds (`keepNow`), tells the worker to take over
-  (`skipWaiting`), and loads the page again; the old cache is removed. Another tab still open on the old page gets
-  the same notice (its Reload only reloads).
+- **A new build waits** while the page is open: its worker fills its own cache beside the old one, and the page
+  says "A new version is ready · Reload" (`session.update`). Reload writes the open sounds (`keepNow`), tells the
+  worker to take over (`skipWaiting`), and loads the page again; the old cache is removed. Another tab still open
+  on the old page gets the same notice (its Reload only reloads).
+- **A build already downloaded is taken by the next load** (`offline.js` `watch`): a page that loads with a worker
+  waiting — it was reloaded, or opened again — tells it to take over at once and loads once more on it, with nothing
+  to click (the page has nothing to lose yet; it costs one short load). A browser does not do that by itself: a
+  reload alone leaves the new worker waiting. If the worker has not taken over after 3 s, the notice is shown as
+  before. So after a deployment: the first load still shows the old build while the new one downloads (the notice
+  then appears), the next one is on the new build.
 - **Not in dev**: `offline.js` registers only on the built site (`import.meta.env.PROD`). To try it:
   `npm --prefix web/ui run build`, then `npm --prefix web/ui run preview`.
 - **Icons**: `icon.svg` is the drawing (the favicon's two bars on the dark theme's background); the PNG are it at
   192 and 512 px, a full-bleed 512 (`maskable`) and a 180 px one for iOS, rendered once with ImageMagick.
 - `web/test_sw.mjs` runs `sw.js` on a cache storage in memory: a build cached whole, the page and its files from
-  the cache, the network for the rest, the old cache removed when the new build takes over, and only then.
+  the cache, the network for the rest, the old cache removed when the new build takes over, and only then; then
+  `offline.js`'s `watch` on a registration made by hand: a first visit, a build that arrives on an open page
+  (offered), one waiting when the page loads (taken; offered if it does not take over), another tab's takeover.
 
 ### The JSON: processing catalog and recipe (as OASynth's descriptor tables)
 
